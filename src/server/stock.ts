@@ -122,6 +122,8 @@ const MESSAGES:Record<string,string>={
  STOCK_FOLLOWUP_RESOLUTION_REQUIRED:"กรุณาระบุผลการแก้ไขก่อนปิด",
  STOCK_EVIDENCE_TYPE:"รับเฉพาะรูป (JPEG, PNG, WebP, HEIC) หรือ PDF",
  STOCK_EVIDENCE_ISSUE_CLOSED:"แนบหลักฐานได้เฉพาะปัญหาที่ยังเปิดอยู่",
+ STOCK_QUICK_ISSUE_EXPIRED:"Lot นี้หมดอายุแล้ว ต้องตัดผ่านหน้า manual issue",
+ STOCK_BARCODE_TAKEN:"บาร์โค้ดนี้ผูกกับรายการอื่นแล้ว",
  STALE_VERSION:"ข้อมูลเปลี่ยนไปแล้ว กรุณาโหลดข้อมูลใหม่ก่อนบันทึก",
  FORBIDDEN:"ไม่มีสิทธิ์ทำรายการนี้",
  NOT_FOUND:"ไม่พบรายการ",

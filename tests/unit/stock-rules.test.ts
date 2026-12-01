@@ -38,7 +38,7 @@ describe('stock rules (Stock-BM)',()=>{
 const workspace=():StockWorkspace=>({categories:[],locations:[{id:'loc',code:'4C',name:'Fridge',storageCondition:null,isActive:true,photoCount:0}],vendorOptions:[],
  activeItemCount:1,lowStockItemCount:0,expiringLotCount:0,expiredLotCount:0,locationCount:1,
  items:[{id:'item',itemCode:'KIT,1',name:'น้ำยา "A"',categoryId:'cat',categoryName:'Reagent',unit:'kit',minimumStock:1,expiryWarningDays:90,defaultIssueQty:null,storageCondition:null,catalogNo:null,manufacturer:null,
-  trackLot:true,trackExpiry:true,locationIds:[],vendorIds:['v1'],isActive:true,totalOnHand:2,usableOnHand:2,isLowStock:false,primaryPhotoId:null,photoCount:0,
+  trackLot:true,trackExpiry:true,locationIds:[],vendorIds:['v1'],isActive:true,totalOnHand:2,usableOnHand:2,isLowStock:false,primaryPhotoId:null,photoCount:0,barcodes:[],
   lots:[{id:'lot',itemId:'item',lotNumber:'L1',expiryDate:null,expiryState:'none',internalQrToken:'token',createdAt:'',totalOnHand:2,usableOnHand:2,balances:[{lotId:'lot',locationId:'loc',locationCode:'4C',locationName:'Fridge',onHand:2}]}]}],
  transactions:[{id:'t1',transactionType:'issue',reference:null,purpose:'=HYPERLINK("x")',note:null,overrideReason:null,sourceTransactionId:null,reversedByTransactionId:null,createdBy:'u',createdByName:'ผู้ใช้',createdAt:'2026-06-12T03:00:00Z',canReverse:false,
   lines:[{lotId:'lot',lotNumber:'L1',itemId:'item',itemCode:'KIT,1',itemName:'น้ำยา "A"',unit:'kit',locationId:'loc',locationCode:'4C',locationName:'Fridge',quantity:-1}]}]});

@@ -114,6 +114,7 @@ function Items({data,canWrite,saved,failed}:{data:StockWorkspace;canWrite:boolea
    <fieldset className="stock-multi"><legend>Vendor ที่ได้รับอนุมัติ / Approved vendors</legend><p className="help">ผูก vendor กับ item อย่างชัดเจนเพื่อใช้กับใบรับเข้าใหม่</p>
     <div className="stock-chips">{data.vendorOptions.filter(v=>v.isActive||form.vendorIds.includes(v.id)).map(v=><label key={v.id} className="stock-chip"><input type="checkbox" checked={form.vendorIds.includes(v.id)} onChange={()=>toggle("vendorIds",v.id)}/> {v.code} · {v.name}</label>)}{!data.vendorOptions.some(v=>v.isActive)&&<span className="help">ยังไม่มี vendor ที่ใช้งาน ให้สร้างในแท็บ Vendors ก่อน</span>}</div></fieldset>
    <div className="row stock-inline-actions">{editing&&<button type="button" className="button secondary" onClick={()=>{setEditing(null);setForm(blankItem(activeCategories[0]?.id??""));}}>ยกเลิก</button>}<button className="button" disabled={busy||!form.categoryId}>{editing?"บันทึกแก้ไข / Save edit":"เพิ่ม item / Add item"}</button></div>
+   {editing&&<ItemBarcodes item={data.items.find(i=>i.id===editing.id)??editing} saved={saved} failed={failed}/>}
    {editing&&<div className="stock-photo-panel"><h3>รูปน้ำยา</h3><StockPhotoGallery key={editing.id} target="item" targetId={editing.id} canWrite={canWrite} onChanged={()=>void saved("")}/></div>}
   </form>}
   <input type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="ค้นหา item code, ชื่อ, หมวดหมู่" aria-label="ค้นหา item"/>
@@ -126,4 +127,19 @@ function Items({data,canWrite,saved,failed}:{data:StockWorkspace;canWrite:boolea
      <button type="button" className="button secondary small" disabled={busy} onClick={()=>{if(window.confirm(`ลบ item ${i.itemCode}?`))void run(()=>stockApi(`/api/stock/items/${i.id}`,"DELETE"),"ลบ item แล้ว","ลบไม่สำเร็จ");}}>ลบ</button>
     </td>}</tr>)}</tbody></table></div>
  </section>;
+}
+
+/** Manufacturer barcode(s) of an item (BM item "Manufacturer barcode"): scan or type a box barcode; a GS1 code is kept by its GTIN. */
+function ItemBarcodes({item,saved,failed}:{item:StockItem;saved:Saved;failed:Failed}){
+ const [value,setValue]=useState(""),[busy,setBusy]=useState(false);
+ const run=async(fn:()=>Promise<unknown>,ok:string)=>{setBusy(true);try{await fn();setValue("");await saved(ok);}catch(e){failed(errorText(e));}finally{setBusy(false);}};
+ return <fieldset className="stock-multi"><legend>Manufacturer barcode</legend>
+  <p className="help">ใช้สแกนเบิกและรับของ · ระบบจำให้อัตโนมัติเมื่อสแกนตอนรับของ</p>
+  <div className="stock-chips">{item.barcodes.map(b=><span key={b.id} className="stock-chip"><span className="mono">{b.barcode}</span>
+   <button type="button" className="button secondary small" disabled={busy} onClick={()=>void run(()=>stockApi(`/api/stock/item-barcodes/${b.id}`,"DELETE"),"นำบาร์โค้ดออกแล้ว")}>นำออก</button></span>)}
+   {!item.barcodes.length&&<span className="help">ยังไม่มีบาร์โค้ด</span>}</div>
+  <div className="row"><input aria-label="Manufacturer barcode" className="mono" maxLength={200} value={value} onChange={e=>setValue(e.target.value)} placeholder="Scan barcode"
+   onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();if(value.trim())void run(()=>stockApi("/api/stock/item-barcodes","POST",{itemId:item.id,barcode:value.trim()}),"ผูกบาร์โค้ดแล้ว");}}}/>
+   <button type="button" className="button secondary small" disabled={busy||!value.trim()} onClick={()=>void run(()=>stockApi("/api/stock/item-barcodes","POST",{itemId:item.id,barcode:value.trim()}),"ผูกบาร์โค้ดแล้ว")}>เพิ่ม</button></div>
+ </fieldset>;
 }

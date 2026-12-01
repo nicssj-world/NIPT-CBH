@@ -256,3 +256,15 @@
 .stock-evidence{display:grid;gap:6px}
 .stock-file-button{justify-self:start;cursor:pointer}
 @media (max-width:800px){.stock-perf-charts{grid-template-columns:1fr}}
+
+/* Round S3: scanning (Owner 2026-12-01). */
+.stock-scan-layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(300px,.8fr);gap:16px;align-items:start}
+.stock-scan-aside{display:grid;gap:12px;position:sticky;top:16px}
+.stock-scanbox{display:grid;gap:10px}
+.stock-scan-form{flex-wrap:nowrap;gap:8px}
+.stock-scan-input{flex:1;min-width:0;min-height:56px;font-size:1.0625rem;font-weight:600}
+.stock-camera{position:relative;overflow:hidden;border-radius:12px;background:#071d23;padding:8px}
+.stock-camera video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px}
+.stock-camera-frame{position:absolute;inset:18%;z-index:1;border:2px solid #7ee3d8;border-radius:8px;pointer-events:none}
+.stock-lot-line{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
+@media (max-width:900px){.stock-scan-layout{grid-template-columns:1fr}.stock-scan-aside{position:static}.stock-scan-form{flex-wrap:wrap}}

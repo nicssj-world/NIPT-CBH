@@ -27,7 +27,10 @@ const config: NextConfig = {
       { key: "X-Frame-Options", value: "SAMEORIGIN" },
       { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
       { key: "Cache-Control", value: "no-store" }
-    ] }];
+    ] },
+    // Owner 2026-12-01 (stock round S3): the stock pages scan the manufacturer's barcode with this site's own camera access.
+    // Only these paths allow it, only for the same origin; every other page keeps the camera off. A later match overrides the key.
+    ...["/stock","/stock/:path*"].map(source=>({ source, headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" }] }))];
   }
 };
 export default config;

@@ -13,6 +13,8 @@ export interface StockItem{
  id:string;itemCode:string;name:string;categoryId:string;categoryName:string;unit:string;minimumStock:number;expiryWarningDays:number;defaultIssueQty:number|null;
  storageCondition:string|null;catalogNo:string|null;manufacturer:string|null;trackLot:boolean;trackExpiry:boolean;locationIds:string[];vendorIds:string[];isActive:boolean;
  totalOnHand:number;usableOnHand:number;isLowStock:boolean;lots:StockLot[];primaryPhotoId:string|null;photoCount:number;
+ /** Manufacturer barcodes (GTIN / package code) of the item (round S3). */
+ barcodes:{id:string;barcode:string}[];
 }
 export interface StockTransactionLine{lotId:string;lotNumber:string;itemId:string;itemCode:string;itemName:string;unit:string;locationId:string;locationCode:string;locationName:string;quantity:number}
 export interface StockTransaction{

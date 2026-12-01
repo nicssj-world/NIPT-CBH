@@ -126,7 +126,10 @@ export async function closeInvoiceShort(db:Queryable,user:Staff,invoiceId:string
 }
 
 // ── Receipts ───────────────────────────────────────────────────────────────────────────────────────────────────────
-const receiptLineInput=z.strictObject({invoiceLineId:uuid.nullish().transform(v=>v??null),stockItemId:uuid,stockLotId:uuid.nullish().transform(v=>v??null),lotNumber:opt(120),
+const lineBarcode=z.strictObject({raw:z.string().min(1).max(4000),symbology:z.string().max(20).nullish().transform(v=>v??null),standard:z.enum(['gs1','hibc']).nullish().transform(v=>v??null),
+ gtin:z.string().max(20).nullish().transform(v=>v??null),lot:z.string().max(120).nullish().transform(v=>v??null),expiry:isoDate.nullish().transform(v=>v??null),manufactureDate:isoDate.nullish().transform(v=>v??null),
+ bestBefore:isoDate.nullish().transform(v=>v??null),additionalProductId:z.string().max(60).nullish().transform(v=>v??null),serial:z.string().max(60).nullish().transform(v=>v??null)});
+const receiptLineInput=z.strictObject({barcode:lineBarcode.nullish().transform(v=>v??null),invoiceLineId:uuid.nullish().transform(v=>v??null),stockItemId:uuid,stockLotId:uuid.nullish().transform(v=>v??null),lotNumber:opt(120),
  expiryDate:isoDate.nullish().transform(v=>v??null),locationId:uuid,receivedQty:qty,acceptanceReasonCode:z.enum(ACCEPTANCE_REASON_CODES).nullish().transform(v=>v??null),acceptanceReasonNote:opt(1000)});
 export const receiptInput=z.strictObject({vendorId:uuid,invoiceId:uuid.nullish().transform(v=>v??null),receiptNo:opt(100),receivedDate:isoDate.optional(),note:opt(1000),lines:z.array(receiptLineInput).min(1).max(200)});
 /** BM assertReceiptInvoiceLinks: a receipt linked to an invoice must match its vendor and lines, and the invoice must be open. */
@@ -159,10 +162,13 @@ export async function createReceiptDraft(db:Queryable,user:Staff,input:unknown){
  for(const [i,l] of v.lines.entries()){
   const tor=torExpiryCompliance(l.expiryDate,receivedDate);
   if(tor==='not_compliant'&&(!l.acceptanceReasonCode||(l.acceptanceReasonCode==='other'&&!l.acceptanceReasonNote)))throw new LabError('STOCK_TOR_REASON_REQUIRED',422,{line:i+1});
-  await db.query(`INSERT INTO stock_receipt_line(receipt_id,line_no,invoice_line_id,stock_item_id,stock_lot_id,lot_number,expiry_date,location_id,expected_qty,received_qty,
-   tor_expiry_compliance,remaining_shelf_life_days,receipt_decision,acceptance_reason_code,acceptance_reason_note,sort_order) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$2)`,
+  const lineId=(await db.query<{id:string}>(`INSERT INTO stock_receipt_line(receipt_id,line_no,invoice_line_id,stock_item_id,stock_lot_id,lot_number,expiry_date,location_id,expected_qty,received_qty,
+   tor_expiry_compliance,remaining_shelf_life_days,receipt_decision,acceptance_reason_code,acceptance_reason_note,sort_order) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$2) RETURNING id`,
    [id,i+1,l.invoiceLineId,l.stockItemId,l.stockLotId,l.lotNumber,l.expiryDate,l.locationId,l.invoiceLineId?links.get(l.invoiceLineId)?.expected??null:null,l.receivedQty,
-    tor,remainingShelfLife(l.expiryDate,receivedDate),tor==='not_compliant'?'accepted_with_justification':'accepted',tor==='not_compliant'?l.acceptanceReasonCode:null,tor==='not_compliant'?l.acceptanceReasonNote:null]);
+    tor,remainingShelfLife(l.expiryDate,receivedDate),tor==='not_compliant'?'accepted_with_justification':'accepted',tor==='not_compliant'?l.acceptanceReasonCode:null,tor==='not_compliant'?l.acceptanceReasonNote:null])).rows[0].id;
+  const b=l.barcode;
+  if(b)await db.query(`INSERT INTO stock_receipt_line_barcode(receipt_line_id,barcode_raw,symbology,standard,gtin,lot,expiry,manufacture_date,best_before,additional_product_id,serial)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,[lineId,b.raw,b.symbology,b.standard,b.gtin,b.lot,b.expiry,b.manufactureDate,b.bestBefore,b.additionalProductId,b.serial]);
  }
  await log(db,user,'receiving.receipt.create','stock-receipt',id,{vendorId:v.vendorId,invoiceId:v.invoiceId,lines:v.lines.length});
  return {receiptId:id};
@@ -170,7 +176,15 @@ export async function createReceiptDraft(db:Queryable,user:Staff,input:unknown){
 export async function confirmReceipt(db:Queryable,user:Staff,receiptId:string){
  await writer(db,user);const id=uuid.parse(receiptId);
  const tx=(await db.query<{t:string}>('SELECT stock_confirm_receipt($1,$2) t',[id,user.id])).rows[0].t;
- await log(db,user,'receiving.receipt.confirm','stock-receipt',id,{stockTransactionId:tx});
+  await log(db,user,'receiving.receipt.confirm','stock-receipt',id,{stockTransactionId:tx});
+ // BM confirm_bm_receipt: scanned identifiers are additive evidence — the GTIN becomes an item barcode, the lot (or a non-GS1 code) a lot barcode.
+ await db.query(`INSERT INTO stock_item_barcode(item_id,barcode,symbology,standard,created_by)
+  SELECT DISTINCT rl.stock_item_id,btrim(b.gtin),b.symbology,b.standard,$2::uuid FROM stock_receipt_line rl JOIN stock_receipt_line_barcode b ON b.receipt_line_id=rl.id
+  WHERE rl.receipt_id=$1 AND nullif(btrim(b.gtin),'') IS NOT NULL
+   AND NOT EXISTS(SELECT 1 FROM stock_item_barcode x WHERE x.barcode=btrim(b.gtin) AND x.item_id<>rl.stock_item_id) ON CONFLICT DO NOTHING`,[id,user.id]);
+ await db.query(`INSERT INTO stock_lot_barcode(lot_id,barcode,symbology,standard,raw_payload,created_by)
+  SELECT DISTINCT rl.stock_lot_id,coalesce(nullif(btrim(b.lot),''),btrim(b.barcode_raw)),b.symbology,b.standard,b.barcode_raw,$2::uuid FROM stock_receipt_line rl JOIN stock_receipt_line_barcode b ON b.receipt_line_id=rl.id
+  WHERE rl.receipt_id=$1 AND rl.stock_lot_id IS NOT NULL AND (nullif(btrim(b.lot),'') IS NOT NULL OR nullif(btrim(b.gtin),'') IS NULL) ON CONFLICT DO NOTHING`,[id,user.id]);
  const r=(await db.query<{event_number:string|null}>('SELECT event_number FROM stock_receipt_event_number WHERE receipt_id=$1',[id])).rows[0];
  return {receiptId:id,transactionId:tx,eventNumber:r?.event_number??null};
 }

@@ -29,7 +29,7 @@ export function StockConsole({initialData,canWrite,initialView,initialMode,initi
  return <section className="stock-console">
   <header className="stock-console-head">
    <div><h1>น้ำยาและวัสดุ</h1><p className="page-meta">คลังน้ำยา ยอดคงเหลือราย lot และตำแหน่งจัดเก็บ รับเข้า ตัด stock และผู้ขาย</p></div>
-   <a className="button secondary" href="/stock/summary" target="_blank" rel="noopener">รายงานสรุปสถานะคลัง</a>
+   <div className="row"><a className="button" href="/stock/scan">สแกน / Scan</a><a className="button secondary" href="/stock/summary" target="_blank" rel="noopener">รายงานสรุปสถานะคลัง</a></div>
   </header>
   <div className="tabs" role="tablist" aria-label="น้ำยาและวัสดุ">{VIEWS.filter(v=>canWrite||v.view!=="master").map(v=><button key={v.view} type="button" role="tab" className="tab" aria-selected={view===v.view} onClick={()=>open(v.view)}>{v.label}
    {v.view==="inventory"&&data.lowStockItemCount+data.expiredLotCount>0&&<span className="count">{data.lowStockItemCount+data.expiredLotCount}</span>}</button>)}</div>

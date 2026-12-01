@@ -7,13 +7,16 @@ import {formatQuantity} from "../../../packages/stock/rules";
 import {ThaiDateInput} from "../shared/thai-date-input";
 import {stockApi,errorText} from "./stock-api";
 import {AssessmentDialog,type AssessmentContext} from "./assessment-dialog";
+import {ScanBox} from "./scan-view";
+import type {ScanResult} from "../../../packages/stock/scan";
 
 // รับของแบบใบส่งของ (Owner 2026-12-01, round S2): port of Stock-BM receive-wizard.tsx, receipt-draft.tsx and invoice-editor.tsx
 // (labels kept). Barcode scanning and the Supplier Bill import come with rounds S3 / S4.
 type Saved=(text:string)=>Promise<void>;
 type Failed=(text:string)=>void;
-type Line={key:string;invoiceLineId:string|null;stockItemId:string;lotNumber:string;expiryDate:string;locationId:string;receivedQty:string;acceptanceReasonCode:AcceptanceReasonCode|null;acceptanceReasonNote:string};
-const blankLine=():Line=>({key:crypto.randomUUID(),invoiceLineId:null,stockItemId:"",lotNumber:"",expiryDate:"",locationId:"",receivedQty:"",acceptanceReasonCode:null,acceptanceReasonNote:""});
+type LineBarcode={raw:string;symbology:string|null;standard:"gs1"|"hibc"|null;gtin:string|null;lot:string|null;expiry:string|null};
+type Line={key:string;barcode:LineBarcode|null;invoiceLineId:string|null;stockItemId:string;lotNumber:string;expiryDate:string;locationId:string;receivedQty:string;acceptanceReasonCode:AcceptanceReasonCode|null;acceptanceReasonNote:string};
+const blankLine=():Line=>({key:crypto.randomUUID(),barcode:null,invoiceLineId:null,stockItemId:"",lotNumber:"",expiryDate:"",locationId:"",receivedQty:"",acceptanceReasonCode:null,acceptanceReasonNote:""});
 
 export function contextFor(r:Receipt,data:ReceivingWorkspace):AssessmentContext{
  const v=data.vendors.find(x=>x.id===r.vendorId),inv=data.invoices.find(i=>i.id===r.invoiceId);
@@ -68,14 +71,24 @@ function ReceiveForm({data,done,failed,onConfirmed,reload}:{data:ReceivingWorksp
   return null;
  }
  function addLine(){const err=editorError();if(err){failed(err);return;}setLines(l=>[...l,editor]);setEditor({...blankLine(),locationId:editor.locationId});setItemSearch("");}
- function pickItem(id:string){const it=data.items.find(i=>i.id===id);patch({stockItemId:id,lotNumber:"",expiryDate:"",locationId:it?.locationIds[0]??editor.locationId});}
+ /** BM package scan: the box barcode fills Item / Lot / Expiry; the scan is kept with the line and teaches the barcode on confirm. */
+ async function scanBox(code:string,symbology:string|null){
+  try{const r=await stockApi<ScanResult>("/api/stock/scan","POST",{code,symbologyId:symbology});
+   const it=r.itemId?data.items.find(i=>i.id===r.itemId):undefined;
+   const lotNumber=r.parsed.lot??r.lot?.lotNumber??"",expiry=r.parsed.expiry??r.lot?.expiryDate??"";
+   setEditor(e=>({...e,barcode:{raw:code,symbology,standard:r.parsed.standard as LineBarcode["standard"],gtin:r.parsed.gtin,lot:r.parsed.lot,expiry:r.parsed.expiry},
+    ...(it?{stockItemId:it.id,locationId:it.locationIds[0]??e.locationId}:{}),lotNumber:lotNumber||e.lotNumber,expiryDate:expiry||e.expiryDate}));
+   if(!it)failed(r.kind==="ambiguous"?"บาร์โค้ดนี้ตรงกับหลายรายการ — เลือก Item เอง":"อ่าน Barcode แล้ว — ยังไม่รู้จักสินค้านี้ เลือก Item เอง แล้วระบบจะจำบาร์โค้ดนี้หลังยืนยันรับ");
+  }catch(e){failed(errorText(e));}
+ }
+ function pickItem(id:string){const it=data.items.find(i=>i.id===id);patch({stockItemId:id,...(editor.barcode?{}:{lotNumber:"",expiryDate:""}),locationId:it?.locationIds[0]??editor.locationId});}
  function pickInvoiceLine(id:string){const l=invoice?.lines.find(x=>x.id===id);patch({invoiceLineId:id||null,...(l?.stockItemId?{stockItemId:l.stockItemId,locationId:data.items.find(i=>i.id===l.stockItemId)?.locationIds[0]??editor.locationId}:{})});}
  async function submit(){
   if(!vendorId){failed("เลือก Vendor");return;}if(!lines.length){failed("ต้องมีรายการรับเข้าอย่างน้อย 1 รายการ");return;}
   setBusy(true);let receiptId:string|null=null;
   try{
    const created=await stockApi<{receiptId:string}>("/api/stock/receipts","POST",{vendorId,invoiceId:invoiceId||null,receiptNo:receiptNo||null,note:note||null,
-    lines:lines.map(l=>({invoiceLineId:l.invoiceLineId,stockItemId:l.stockItemId,lotNumber:l.lotNumber||null,expiryDate:l.expiryDate||null,locationId:l.locationId,receivedQty:Number(l.receivedQty),
+    lines:lines.map(l=>({barcode:l.barcode,invoiceLineId:l.invoiceLineId,stockItemId:l.stockItemId,lotNumber:l.lotNumber||null,expiryDate:l.expiryDate||null,locationId:l.locationId,receivedQty:Number(l.receivedQty),
      acceptanceReasonCode:l.acceptanceReasonCode,acceptanceReasonNote:l.acceptanceReasonNote||null}))});
    receiptId=created.receiptId;
    await stockApi(`/api/stock/receipts/${receiptId}/confirm`,"POST",{});
@@ -104,6 +117,8 @@ function ReceiveForm({data,done,failed,onConfirmed,reload}:{data:ReceivingWorksp
    {!vendorId&&<p className="help">กรุณาเลือก Vendor ก่อนตรวจสอบ</p>}
    {invoice&&<div className="field"><label htmlFor="stock-rc-iline">รายการในใบส่งของ</label><select id="stock-rc-iline" value={editor.invoiceLineId??""} onChange={e=>pickInvoiceLine(e.target.value)}>
     <option value="">เลือกรายการ</option>{invoice.lines.filter(l=>l.closureState==="open").map(l=><option key={l.id} value={l.id}>#{l.lineNo} · {l.catalogNoText??l.descriptionText??"-"} · รับแล้ว {formatQuantity(l.receivedQty)} / expected {formatQuantity(l.expectedQty)}</option>)}</select></div>}
+   <div className="field"><span className="label">สแกนบาร์โค้ดบนกล่อง</span><ScanBox onCode={(c,s)=>void scanBox(c,s)} placeholder="Scan barcode" clearAfterScan/>
+    {editor.barcode&&<p className="help">ข้อมูลจาก Barcode: <span className="mono">{editor.barcode.gtin?`GTIN ${editor.barcode.gtin}`:editor.barcode.raw}</span>{editor.barcode.lot?` · LOT ${editor.barcode.lot}`:""}{editor.barcode.expiry?` · EXP ${displayBe(editor.barcode.expiry)}`:""} <button type="button" className="button secondary small" onClick={()=>patch({barcode:null})}>ล้างข้อมูล barcode</button></p>}</div>
    <div className="field"><label htmlFor="stock-rc-item">สินค้า / Item</label>
     <input id="stock-rc-item" type="search" value={itemSearch} onChange={e=>setItemSearch(e.target.value)} placeholder="ค้นหา item code, ชื่อ, Catalog / REF"/>
     <div className="stock-choices">{items.slice(0,12).map(i=><button key={i.id} type="button" className={"stock-choice"+(i.id===editor.stockItemId?" is-selected":"")} aria-pressed={i.id===editor.stockItemId} onClick={()=>pickItem(i.id)}>

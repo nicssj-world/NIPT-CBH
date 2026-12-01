@@ -290,3 +290,8 @@ GRANT SELECT ON stock_vendor_evaluation_policy,stock_vendor_evaluation_policy_cr
 -- หลักฐานประกอบปัญหาผู้ขาย (migration 240).
 GRANT SELECT,INSERT,UPDATE ON stock_vendor_issue_evidence TO app_rw;
 GRANT SELECT ON stock_vendor_issue_evidence TO report_ro;
+-- บาร์โค้ดผู้ผลิต (migration 241): additive scan evidence; item barcodes can be unlinked, lot barcodes only added.
+GRANT SELECT,INSERT,DELETE ON stock_item_barcode TO app_rw;
+GRANT SELECT,INSERT ON stock_lot_barcode TO app_rw;
+GRANT SELECT,INSERT,DELETE ON stock_receipt_line_barcode TO app_rw;
+GRANT SELECT ON stock_item_barcode,stock_lot_barcode,stock_receipt_line_barcode TO report_ro;

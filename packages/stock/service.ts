@@ -38,6 +38,7 @@ export async function stockWorkspace(db:Queryable,user:Staff,options:{includeTra
  const vendorRows=await q('SELECT id,code,name,is_active FROM stock_vendor ORDER BY code');
  const itemLocationRows=await q('SELECT item_id,location_id FROM stock_item_location');
  const itemVendorRows=await q('SELECT item_id,vendor_id FROM stock_item_vendor');
+ const barcodeRows=await q('SELECT id,item_id,barcode FROM stock_item_barcode ORDER BY created_at,id');
  const transactionRows=includeTransactions?await q(`SELECT t.*,u.display_name created_by_name FROM stock_transaction t JOIN app_user u ON u.id=t.created_by ORDER BY t.created_at DESC,t.id LIMIT 500`):[];
  const transactionLineRows=transactionRows.length?await q('SELECT transaction_id,lot_id,location_id,quantity FROM stock_movement_line WHERE transaction_id=ANY($1::uuid[]) ORDER BY created_at DESC,id',[transactionRows.map(r=>s(r.id))]):[];
  // A reversal outside the latest 500 still marks its source as reversed.
@@ -74,7 +75,8 @@ export async function stockWorkspace(db:Queryable,user:Staff,options:{includeTra
    minimumStock,expiryWarningDays:Number(r.expiry_warning_days??90),defaultIssueQty:r.default_issue_qty==null?null:n(r.default_issue_qty),
    storageCondition:ns(r.storage_condition),catalogNo:ns(r.catalog_no),manufacturer:ns(r.manufacturer),trackLot:Boolean(r.track_lot),trackExpiry:Boolean(r.track_expiry),
    locationIds:locationIdsByItem.get(s(r.id))??[],vendorIds:vendorIdsByItem.get(s(r.id))??[],isActive,totalOnHand,usableOnHand,
-   isLowStock:isLowStock({isActive,usableOnHand,minimumStock}),lots,primaryPhotoId:ns(r.primary_photo_id),photoCount:n(r.photo_count)};
+   isLowStock:isLowStock({isActive,usableOnHand,minimumStock}),lots,primaryPhotoId:ns(r.primary_photo_id),photoCount:n(r.photo_count),
+   barcodes:barcodeRows.filter(b=>b.item_id===r.id).map(b=>({id:s(b.id),barcode:s(b.barcode)}))};
  });
  const itemMap=new Map(items.map(i=>[i.id,i]));
  const reversedBy=new Map(reversedRows.map(r=>[s(r.source_transaction_id),s(r.id)]));
