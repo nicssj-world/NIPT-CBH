@@ -295,3 +295,6 @@ GRANT SELECT,INSERT,DELETE ON stock_item_barcode TO app_rw;
 GRANT SELECT,INSERT ON stock_lot_barcode TO app_rw;
 GRANT SELECT,INSERT,DELETE ON stock_receipt_line_barcode TO app_rw;
 GRANT SELECT ON stock_item_barcode,stock_lot_barcode,stock_receipt_line_barcode TO report_ro;
+-- Supplier Bill import (migration 242): remembered supplier codes per vendor.
+GRANT SELECT,INSERT,UPDATE ON stock_supplier_item_code TO app_rw;
+GRANT SELECT ON stock_supplier_item_code TO report_ro;

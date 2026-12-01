@@ -124,12 +124,15 @@ const MESSAGES:Record<string,string>={
  STOCK_EVIDENCE_ISSUE_CLOSED:"แนบหลักฐานได้เฉพาะปัญหาที่ยังเปิดอยู่",
  STOCK_QUICK_ISSUE_EXPIRED:"Lot นี้หมดอายุแล้ว ต้องตัดผ่านหน้า manual issue",
  STOCK_BARCODE_TAKEN:"บาร์โค้ดนี้ผูกกับรายการอื่นแล้ว",
+ // Supplier Bill import (round S4): BM's own text, with row numbers and codes, travels in details.message.
+ STOCK_BILL_INVALID:"ไฟล์ Bill ไม่ถูกต้อง",
  STALE_VERSION:"ข้อมูลเปลี่ยนไปแล้ว กรุณาโหลดข้อมูลใหม่ก่อนบันทึก",
  FORBIDDEN:"ไม่มีสิทธิ์ทำรายการนี้",
  NOT_FOUND:"ไม่พบรายการ",
 };
 const VALIDATION:Record<string,string>={
  VENDOR_TAX_ID_INVALID:"เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลข 13 หลัก",VENDOR_TAX_BRANCH_INVALID:"รหัสสาขาต้องเป็นตัวเลข 5 หลัก",VENDOR_EMAIL_INVALID:"อีเมลไม่ถูกต้อง",
+ SUPPLIER_CODE_REQUIRED:"กรุณาระบุ RDTH Code หรือ Material No.",
  TEXT_INVALID:"ข้อความมีอักขระควบคุม",CAPTION_TEXT_INVALID:"คำอธิบายภาพมีอักขระควบคุม",
 };
 /** The stock code of an error: a LabError code, or the code a stock_* database function raised. */
@@ -139,6 +142,8 @@ export function stockError(error:unknown){
   return NextResponse.json({code:"VALIDATION_ERROR",error:own?VALIDATION[own]:"ข้อมูลไม่ครบหรือไม่ถูกต้อง กรุณาตรวจช่องที่ต้องกรอก",issues:error.issues.map(x=>({path:x.path.join("."),message:x.message}))},{status:422,headers:noStore});}
  const code=stockCode(error);
  if(MESSAGES[code]){const status=error instanceof LabError?error.status:code==="FORBIDDEN"?403:code.endsWith("_NOT_FOUND")?404:409;
+  const own=code==="STOCK_BILL_INVALID"&&error instanceof LabError?(error.details as {message?:unknown}|undefined)?.message:undefined;
+  if(typeof own==="string")return NextResponse.json({code,error:own},{status,headers:noStore});
   return NextResponse.json({code,error:MESSAGES[code],...(error instanceof LabError&&error.details?{details:error.details}:{})},{status,headers:noStore});}
  return photoError(error);
 }

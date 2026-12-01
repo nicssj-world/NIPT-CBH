@@ -36,3 +36,12 @@ export async function uploadIssueEvidence(file:File,issueId:string){
  if(!r.ok)throw new LabFailure(d.code??"REQUEST_FAILED",d.error??"อัปโหลดไม่สำเร็จ กรุณาลองอีกครั้ง",d.details,r.status);
  return d as {evidenceId:string};
 }
+
+/** Supplier Bill (.xlsx): parsed and matched on the server; nothing is received until the receipt is confirmed. */
+export async function importSupplierBillFile<T>(file:File,vendorId:string):Promise<T>{
+ const form=new FormData();form.append("vendorId",vendorId);form.append("file",file,file.name);
+ const r=await fetch("/api/stock/receiving/supplier-bill",{method:"POST",cache:"no-store",headers:{"x-csrf-token":csrf()},body:form});
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok)throw new LabFailure(d.code??"REQUEST_FAILED",d.error??"ตรวจสอบไฟล์ไม่สำเร็จ กรุณาลองใหม่",d.details,r.status);
+ return d as T;
+}

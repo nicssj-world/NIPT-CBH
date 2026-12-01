@@ -268,3 +268,12 @@
 .stock-camera-frame{position:absolute;inset:18%;z-index:1;border:2px solid #7ee3d8;border-radius:8px;pointer-events:none}
 .stock-lot-line{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
 @media (max-width:900px){.stock-scan-layout{grid-template-columns:1fr}.stock-scan-aside{position:static}.stock-scan-form{flex-wrap:wrap}}
+/* Supplier Bill import (round S4) */
+.stock-bill-upload{display:grid;gap:8px;padding:12px;border:1px solid var(--color-line);border-radius:10px;background:var(--color-surface-muted,#f8fbfb)}
+.stock-bill-upload p{margin:0}
+.stock-bill-lot.is-received{border-color:#b8ded8;background:#f4fbf9}
+.stock-bill-lot.is-not_received{background:#f6f6f6}
+.stock-bill-remember{display:grid;gap:8px;padding:10px;border:1px solid var(--color-line);border-radius:8px}
+.stock-struck{text-decoration:line-through}
+.stock-warn-text{color:#8f5f1d;font-size:.86rem;font-weight:600}
+.stock-danger-text{color:#a83541;font-size:.86rem;font-weight:600}

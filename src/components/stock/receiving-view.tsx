@@ -6,17 +6,21 @@ import {displayBe} from "../../../packages/domain/thai-date";
 import {formatQuantity} from "../../../packages/stock/rules";
 import {ThaiDateInput} from "../shared/thai-date-input";
 import {stockApi,errorText} from "./stock-api";
+import {LabFailure} from "../p4/lab-api";
 import {AssessmentDialog,type AssessmentContext} from "./assessment-dialog";
 import {ScanBox} from "./scan-view";
 import type {ScanResult} from "../../../packages/stock/scan";
+import {matchSupplierBillRow,supplierBillNote,type SupplierBillImport} from "../../../packages/stock/supplier-bill";
+import {SupplierBillChecklist,SupplierBillUpload,SupplierCodesPanel,type ImportedLotState} from "./supplier-bill-import";
+import {importSupplierBillFile} from "./stock-api";
 
 // รับของแบบใบส่งของ (Owner 2026-12-01, round S2): port of Stock-BM receive-wizard.tsx, receipt-draft.tsx and invoice-editor.tsx
-// (labels kept). Barcode scanning and the Supplier Bill import come with rounds S3 / S4.
+// (labels kept). Barcode scanning came with round S3, the Supplier Bill import with round S4.
 type Saved=(text:string)=>Promise<void>;
 type Failed=(text:string)=>void;
 type LineBarcode={raw:string;symbology:string|null;standard:"gs1"|"hibc"|null;gtin:string|null;lot:string|null;expiry:string|null};
-type Line={key:string;barcode:LineBarcode|null;invoiceLineId:string|null;stockItemId:string;lotNumber:string;expiryDate:string;locationId:string;receivedQty:string;acceptanceReasonCode:AcceptanceReasonCode|null;acceptanceReasonNote:string};
-const blankLine=():Line=>({key:crypto.randomUUID(),barcode:null,invoiceLineId:null,stockItemId:"",lotNumber:"",expiryDate:"",locationId:"",receivedQty:"",acceptanceReasonCode:null,acceptanceReasonNote:""});
+type Line={key:string;importKey:string|null;expectedQty:number|null;barcode:LineBarcode|null;invoiceLineId:string|null;stockItemId:string;lotNumber:string;expiryDate:string;locationId:string;receivedQty:string;acceptanceReasonCode:AcceptanceReasonCode|null;acceptanceReasonNote:string};
+const blankLine=():Line=>({key:crypto.randomUUID(),importKey:null,expectedQty:null,barcode:null,invoiceLineId:null,stockItemId:"",lotNumber:"",expiryDate:"",locationId:"",receivedQty:"",acceptanceReasonCode:null,acceptanceReasonNote:""});
 
 export function contextFor(r:Receipt,data:ReceivingWorkspace):AssessmentContext{
  const v=data.vendors.find(x=>x.id===r.vendorId),inv=data.invoices.find(i=>i.id===r.invoiceId);
@@ -40,6 +44,7 @@ export function ReceivingView({canWrite,saved,failed}:{canWrite:boolean;saved:Sa
   {canWrite&&<ReceiveForm data={data} done={done} failed={failed} onConfirmed={r=>setAssess(contextFor(r,data))} reload={load}/>}
   {drafts.length>0&&<DraftList data={data} canWrite={canWrite} done={done} failed={failed} onConfirmed={(id,d)=>{const r=d.receipts.find(x=>x.id===id);if(r)setAssess(contextFor(r,d));}} reload={load}/>}
   <Invoices data={data} canWrite={canWrite} done={done} failed={failed}/>
+  <SupplierCodesPanel data={data} canWrite={canWrite} onSaved={(d,text)=>{setData(d);void saved(text);}} onError={failed}/>
   <RecentReceipts data={data} canWrite={canWrite} onRevise={r=>setAssess(contextFor(r,data))}/>
   {assess&&<AssessmentDialog context={assess} onClose={()=>setAssess(null)} onSaved={async text=>{setAssess(null);await done(text);}}/>}
  </div>;
@@ -53,6 +58,8 @@ function TorBadge({expiry,received}:{expiry:string;received:string}){
 function ReceiveForm({data,done,failed,onConfirmed,reload}:{data:ReceivingWorkspace;done:Saved;failed:Failed;onConfirmed:(r:Receipt)=>void;reload:()=>Promise<void>}){
  const [vendorId,setVendorId]=useState(""),[invoiceId,setInvoiceId]=useState(""),[receiptNo,setReceiptNo]=useState(""),[note,setNote]=useState("");
  const [lines,setLines]=useState<Line[]>([]),[editor,setEditor]=useState<Line>(blankLine()),[busy,setBusy]=useState(false),[itemSearch,setItemSearch]=useState("");
+ const [importedBill,setImportedBill]=useState<SupplierBillImport|null>(null),[importedLots,setImportedLots]=useState<ImportedLotState[]>([]),[importLocationId,setImportLocationId]=useState(""),[editingImportKey,setEditingImportKey]=useState<string|null>(null);
+ const pendingImportCount=importedLots.filter(e=>e.status==="pending").length;
  const received=data.today;
  const invoices=data.invoices.filter(i=>i.vendorId===vendorId&&(i.status==="open"||i.status==="draft"));
  const invoice=invoices.find(i=>i.id===invoiceId);
@@ -70,7 +77,50 @@ function ReceiveForm({data,done,failed,onConfirmed,reload}:{data:ReceivingWorksp
   if(tor==="not_compliant"&&(!editor.acceptanceReasonCode||(editor.acceptanceReasonCode==="other"&&!editor.acceptanceReasonNote.trim())))return "กรุณาระบุเหตุผลการยอมรับสินค้าที่ไม่ผ่านเกณฑ์ TOR ให้ครบ";
   return null;
  }
- function addLine(){const err=editorError();if(err){failed(err);return;}setLines(l=>[...l,editor]);setEditor({...blankLine(),locationId:editor.locationId});setItemSearch("");}
+ function addLine(){const err=editorError();if(err){failed(err);return;}
+  const importedLot=editingImportKey?importedLots.find(e=>e.lot.key===editingImportKey&&e.status==="pending")??null:null;
+  const line={...editor,importKey:importedLot?.lot.key??null,expectedQty:editor.invoiceLineId?null:importedLot?.lot.quantity??null};
+  if(importedLot)markImported(importedLot.lot.key,"received",line.key);
+  setEditingImportKey(null);setLines(l=>[...l,line]);setEditor({...blankLine(),locationId:editor.locationId});setItemSearch("");}
+ // ── Supplier Bill (.xlsx) import (BM receive-wizard, round S4) ──
+ const markImported=(lotKey:string,status:ImportedLotState["status"],lineKey:string|null)=>setImportedLots(c=>c.map(e=>e.lot.key===lotKey?{...e,status,lineKey}:e));
+ async function importBill(file:File){
+  const bill=await importSupplierBillFile<SupplierBillImport>(file,vendorId);
+  const billNo=bill.invoiceNumber.trim().toLocaleUpperCase("en-US");
+  if(data.receipts.some(r=>r.status!=="cancelled"&&r.receiptNo?.trim().toLocaleUpperCase("en-US")===billNo))throw new LabFailure("STOCK_BILL_DUPLICATE",`Bill ${bill.invoiceNumber} รับเข้าแล้ว (มีใบรับเข้าเลขนี้อยู่) — ห้าม Import ซ้ำ`,undefined,409);
+  setImportedBill(bill);setImportedLots(bill.lots.map(lot=>({lot,status:"pending",lineKey:null})));
+  if(!receiptNo.trim())setReceiptNo(bill.invoiceNumber);
+  if(!importLocationId)setImportLocationId(editor.locationId);
+ }
+ /** Saves the mapping, then re-matches still-unmatched LOTs against the approved codes. */
+ async function rememberImported(lotKey:string,stockItemId:string):Promise<"approved"|"pending">{
+  const entry=importedLots.find(e=>e.lot.key===lotKey);if(!entry||!vendorId)throw new LabFailure("STOCK_BILL_REMEMBER","ไม่สามารถบันทึกการจับคู่ได้",undefined,400);
+  const result=await stockApi<{status:"approved"|"pending";receiving:ReceivingWorkspace}>("/api/stock/supplier-codes","POST",{vendorId,stockItemId,rdthCode:entry.lot.rdthCode,materialNo:entry.lot.materialNo,description:entry.lot.description});
+  await reload();
+  if(result.status==="approved"){const aliases=result.receiving.supplierCodes.filter(c=>c.vendorId===vendorId&&c.status==="approved");
+   setImportedLots(c=>c.map(e=>e.status!=="pending"||e.lot.match.status==="matched"?e:{...e,lot:{...e.lot,match:matchSupplierBillRow(e.lot,result.receiving.items,aliases)}}));}
+  return result.status;
+ }
+ function resetImport(){setImportedBill(null);setImportedLots([]);setEditingImportKey(null);}
+ function clearImport(){setLines(c=>c.filter(l=>!l.importKey));if(importedBill&&receiptNo===importedBill.invoiceNumber)setReceiptNo("");resetImport();}
+ /** One-tap receive of a LOT exactly as the Bill states (matched item, TOR-compliant, no invoice link). */
+ function quickReceiveImported(lotKey:string){
+  const entry=importedLots.find(e=>e.lot.key===lotKey&&e.status==="pending");
+  if(!entry||entry.lot.match.status!=="matched"||invoice||!importLocationId)return;
+  const itemId=entry.lot.match.itemId,it=data.items.find(i=>i.id===itemId);
+  if(!it||(it.trackExpiry&&torExpiryCompliance(entry.lot.expiry,received)==="not_compliant"))return;
+  const line:Line={...blankLine(),importKey:lotKey,expectedQty:entry.lot.quantity,stockItemId:it.id,locationId:importLocationId,lotNumber:it.trackLot?entry.lot.lot:"",expiryDate:it.trackExpiry?entry.lot.expiry:"",receivedQty:String(entry.lot.quantity)};
+  setLines(c=>[...c,line]);markImported(lotKey,"received",line.key);
+ }
+ /** Fills the line editor from a Bill LOT; addLine() applies every usual check. */
+ function openImported(lotKey:string){
+  const entry=importedLots.find(e=>e.lot.key===lotKey&&e.status==="pending");if(!entry)return;
+  setEditingImportKey(lotKey);setItemSearch("");
+  setEditor({...blankLine(),locationId:importLocationId||editor.locationId,stockItemId:entry.lot.match.status==="matched"?entry.lot.match.itemId:"",lotNumber:entry.lot.lot,expiryDate:entry.lot.expiry,receivedQty:String(entry.lot.quantity)});
+  document.getElementById("stock-rc-editor")?.scrollIntoView({behavior:"smooth",block:"start"});
+ }
+ function undoImported(lotKey:string){const entry=importedLots.find(e=>e.lot.key===lotKey);if(entry?.lineKey)setLines(c=>c.filter(l=>l.key!==entry.lineKey));markImported(lotKey,"pending",null);}
+ function removeLine(key:string){const line=lines.find(l=>l.key===key);setLines(c=>c.filter(l=>l.key!==key));if(line?.importKey)markImported(line.importKey,"pending",null);}
  /** BM package scan: the box barcode fills Item / Lot / Expiry; the scan is kept with the line and teaches the barcode on confirm. */
  async function scanBox(code:string,symbology:string|null){
   try{const r=await stockApi<ScanResult>("/api/stock/scan","POST",{code,symbologyId:symbology});
@@ -85,18 +135,21 @@ function ReceiveForm({data,done,failed,onConfirmed,reload}:{data:ReceivingWorksp
  function pickInvoiceLine(id:string){const l=invoice?.lines.find(x=>x.id===id);patch({invoiceLineId:id||null,...(l?.stockItemId?{stockItemId:l.stockItemId,locationId:data.items.find(i=>i.id===l.stockItemId)?.locationIds[0]??editor.locationId}:{})});}
  async function submit(){
   if(!vendorId){failed("เลือก Vendor");return;}if(!lines.length){failed("ต้องมีรายการรับเข้าอย่างน้อย 1 รายการ");return;}
+  if(pendingImportCount){failed("ต้องตรวจครบทุก LOT ก่อนกด “ยืนยันรับสินค้า”");return;}
   setBusy(true);let receiptId:string|null=null;
   try{
-   const created=await stockApi<{receiptId:string}>("/api/stock/receipts","POST",{vendorId,invoiceId:invoiceId||null,receiptNo:receiptNo||null,note:note||null,
-    lines:lines.map(l=>({barcode:l.barcode,invoiceLineId:l.invoiceLineId,stockItemId:l.stockItemId,lotNumber:l.lotNumber||null,expiryDate:l.expiryDate||null,locationId:l.locationId,receivedQty:Number(l.receivedQty),
+   const billNote=importedBill?supplierBillNote(importedBill):null;
+   const created=await stockApi<{receiptId:string}>("/api/stock/receipts","POST",{vendorId,invoiceId:invoiceId||null,receiptNo:receiptNo||null,note:[billNote,note.trim()].filter(Boolean).join(" · ").slice(0,1000)||null,
+    source:importedBill?"import":lines.some(l=>l.barcode)?"scan":"manual",
+    lines:lines.map(l=>({barcode:l.barcode,invoiceLineId:l.invoiceLineId,stockItemId:l.stockItemId,lotNumber:l.lotNumber||null,expiryDate:l.expiryDate||null,locationId:l.locationId,receivedQty:Number(l.receivedQty),expectedQty:l.invoiceLineId?null:l.expectedQty,
      acceptanceReasonCode:l.acceptanceReasonCode,acceptanceReasonNote:l.acceptanceReasonNote||null}))});
    receiptId=created.receiptId;
    await stockApi(`/api/stock/receipts/${receiptId}/confirm`,"POST",{});
-   setLines([]);setReceiptNo("");setNote("");
+   setLines([]);setReceiptNo("");setNote("");resetImport();
    const fresh=await stockApi<ReceivingWorkspace>("/api/stock/receiving");await done("ยืนยันรับสินค้าและบันทึก stock แล้ว");
    const r=fresh.receipts.find(x=>x.id===receiptId);if(r)onConfirmed(r);
   }catch(e){
-   if(receiptId){setLines([]);await reload();failed(`${errorText(e,"ยืนยันรับสินค้าไม่สำเร็จ")} — ร่างใบรับเข้าถูกบันทึกไว้ด้านล่าง ยังไม่เขียน stock`);}
+   if(receiptId){setLines([]);resetImport();await reload();failed(`${errorText(e,"ยืนยันรับสินค้าไม่สำเร็จ")} — ร่างใบรับเข้าถูกบันทึกไว้ด้านล่าง ยังไม่เขียน stock`);}
    else failed(errorText(e,"ยืนยันรับสินค้าไม่สำเร็จ"));
   }finally{setBusy(false);}
  }
@@ -104,7 +157,7 @@ function ReceiveForm({data,done,failed,onConfirmed,reload}:{data:ReceivingWorksp
  return <section className="stock-form">
   <fieldset className="stock-panel"><legend>1. ผู้ขายและใบส่งของ</legend>
    <div className="form-grid">
-    <div className="field"><label htmlFor="stock-rc-vendor">Vendor</label><select id="stock-rc-vendor" value={vendorId} onChange={e=>{setVendorId(e.target.value);setInvoiceId("");setLines([]);}}>
+    <div className="field"><label htmlFor="stock-rc-vendor">Vendor</label><select id="stock-rc-vendor" value={vendorId} onChange={e=>{setVendorId(e.target.value);setInvoiceId("");setLines([]);resetImport();}}>
      <option value="">เลือก vendor จาก Vendor Registry</option>{data.vendors.filter(v=>v.isActive).map(v=><option key={v.id} value={v.id}>{v.code} · {v.name}</option>)}</select></div>
     <div className="field"><label htmlFor="stock-rc-invoice">ใบส่งของ (Expected)</label><select id="stock-rc-invoice" value={invoiceId} disabled={!vendorId} onChange={e=>{setInvoiceId(e.target.value);setLines([]);patch({invoiceLineId:null});}}>
      <option value="">ไม่ผูกใบส่งของ</option>{invoices.map(i=><option key={i.id} value={i.id}>{i.invoiceNo??"ยังไม่มีเลขที่"} · {displayBe(i.invoiceDate,"ไม่ระบุวันที่")}</option>)}</select>
@@ -112,8 +165,13 @@ function ReceiveForm({data,done,failed,onConfirmed,reload}:{data:ReceivingWorksp
     <div className="field"><label htmlFor="stock-rc-no">เลขที่ใบรับเข้า</label><input id="stock-rc-no" maxLength={100} value={receiptNo} onChange={e=>setReceiptNo(e.target.value)}/><p className="help">ไม่บังคับ</p></div>
     <div className="field"><span className="label">วันที่รับ</span><p className="stock-preview">{displayBe(received)}</p></div>
    </div>
+   <SupplierBillUpload disabled={busy} vendorSelected={Boolean(vendorId)} imported={importedBill} onImport={importBill} onClear={clearImport}/>
   </fieldset>
-  <fieldset className="stock-panel" disabled={!vendorId}><legend>2. เพิ่มรายการด้วยตนเอง / กรอกจำนวน</legend>
+  {importedLots.length>0&&<SupplierBillChecklist data={data} lots={importedLots} receivedDate={received} locationId={importLocationId} onLocationChange={setImportLocationId}
+   quickReceiveBlocked={invoice?"ผูกใบส่งของอยู่ — แต่ละ LOT ต้องเลือกรายการในใบส่งของผ่าน “ตรวจ/แก้ไข”":null} disabled={busy} onQuickReceive={quickReceiveImported} onOpen={openImported}
+   onNotReceived={key=>markImported(key,"not_received",null)} onUndo={undoImported} vendorId={vendorId} onRemember={rememberImported}/>}
+  <fieldset id="stock-rc-editor" className="stock-panel" disabled={!vendorId}><legend>2. เพิ่มรายการด้วยตนเอง / กรอกจำนวน</legend>
+   {editingImportKey&&<p className="notice">กำลังตรวจ LOT จาก Excel Bill — แก้ไขแล้วกด “เพิ่มรายการนี้” <button type="button" className="button secondary small" onClick={()=>{setEditingImportKey(null);setEditor({...blankLine(),locationId:editor.locationId});}}>ยกเลิก</button></p>}
    {!vendorId&&<p className="help">กรุณาเลือก Vendor ก่อนตรวจสอบ</p>}
    {invoice&&<div className="field"><label htmlFor="stock-rc-iline">รายการในใบส่งของ</label><select id="stock-rc-iline" value={editor.invoiceLineId??""} onChange={e=>pickInvoiceLine(e.target.value)}>
     <option value="">เลือกรายการ</option>{invoice.lines.filter(l=>l.closureState==="open").map(l=><option key={l.id} value={l.id}>#{l.lineNo} · {l.catalogNoText??l.descriptionText??"-"} · รับแล้ว {formatQuantity(l.receivedQty)} / expected {formatQuantity(l.expectedQty)}</option>)}</select></div>}
@@ -144,10 +202,11 @@ function ReceiveForm({data,done,failed,onConfirmed,reload}:{data:ReceivingWorksp
    {!lines.length?<p className="help">ยังไม่มีรายการ — เพิ่มจากขั้นตอนที่ 2</p>:<div className="table-scroll"><table className="data-table"><thead><tr><th>#</th><th>Item</th><th>Lot</th><th>Exp</th><th>TOR</th><th>Location</th><th className="num">รับจริง</th><th/></tr></thead>
     <tbody>{lines.map((l,i)=>{const it=data.items.find(x=>x.id===l.stockItemId),loc=data.locations.find(x=>x.id===l.locationId);return <tr key={l.key}><td>{i+1}</td><td>{it?.itemCode} · {it?.name}</td><td className="mono">{it?.trackLot?l.lotNumber:"NO-LOT"}</td>
      <td>{l.expiryDate?displayBe(l.expiryDate):"-"}</td><td>{l.expiryDate?<TorBadge expiry={l.expiryDate} received={received}/>:"ไม่ประเมิน TOR"}{l.acceptanceReasonCode&&<span className="help stock-sub">{ACCEPTANCE_REASON_LABELS[l.acceptanceReasonCode]}</span>}</td>
-     <td>{loc?.code}</td><td className="num">{l.receivedQty} {it?.unit}</td><td><button type="button" className="button secondary small" onClick={()=>setLines(x=>x.filter(y=>y.key!==l.key))}>ลบ</button></td></tr>;})}</tbody></table></div>}
+     <td>{loc?.code}</td><td className="num">{l.receivedQty} {it?.unit}</td><td><button type="button" className="button secondary small" onClick={()=>removeLine(l.key)}>ลบ</button></td></tr>;})}</tbody></table></div>}
    <div className="field"><label htmlFor="stock-rc-note">หมายเหตุ</label><input id="stock-rc-note" maxLength={1000} value={note} onChange={e=>setNote(e.target.value)}/></div>
    <p className="help">ระบบจะตรวจ lot, expiry และ TOR ซ้ำในฐานข้อมูลก่อนบันทึกเข้า stock</p>
-   <div className="row stock-inline-actions"><button type="button" className="button" disabled={busy||!lines.length} onClick={()=>void submit()}>{busy?"กำลังบันทึก…":"ยืนยันรับสินค้า"}</button></div>
+   {pendingImportCount>0&&<p className="help">ต้องตรวจครบทุก LOT ก่อนกด “ยืนยันรับสินค้า”</p>}
+   <div className="row stock-inline-actions"><button type="button" className="button" disabled={busy||!lines.length||pendingImportCount>0} onClick={()=>void submit()}>{busy?"กำลังบันทึก…":"ยืนยันรับสินค้า"}</button></div>
   </fieldset>
  </section>;
 }

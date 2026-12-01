@@ -5,6 +5,7 @@ import {isoDate} from '../domain/thai-date';
 import {ACCEPTANCE_REASON_CODES,ASSESSMENT_REASON_CODES,ISSUE_MANUAL_CANCEL_REASONS,ISSUE_RESOLUTION_ACTIONS,VENDOR_ISSUE_TYPES,
  remainingShelfLife,torExpiryCompliance,type TorExpiryCompliance} from './vendor-vocab';
 import {listEvidence,type IssueEvidence} from './issue-evidence';
+import {listSupplierCodes,type SupplierItemCode} from './supplier-codes';
 
 // รับของแบบใบส่งของ (Owner 2026-12-01, round S2): port of Stock-BM lib/server/receiving.ts. Drafts (invoice, receipt and their
 // lines) are written here; confirming, the assessment, closing short and vendor issues run in the stock_* database functions
@@ -35,11 +36,11 @@ export type ReceiptLine={id:string;lineNo:number;invoiceLineId:string|null;stock
 export type Assessment={id:string;receiptId:string;vendorId:string;status:'pending'|'completed';productCondition:'normal'|'abnormal'|null;documentation:'complete'|'incomplete'|null;itemCorrectness:'correct'|'problem'|null;
  coldChainApplicable:boolean|null;coldChainCondition:'appropriate'|'inappropriate'|null;hasComplaint:boolean|null;note:string|null;reasonCodes:string[];otherReasonDetail:string|null;
  acceptanceDecision:string|null;assessedByName:string|null;assessedAt:string|null;revisionCount:number};
-export type Receipt={id:string;receiptNo:string|null;eventNumber:string|null;invoiceId:string|null;vendorId:string;receivedDate:string;receivedByName:string;status:'draft'|'confirmed'|'cancelled';
+export type Receipt={id:string;receiptNo:string|null;source:'manual'|'scan'|'import';eventNumber:string|null;invoiceId:string|null;vendorId:string;receivedDate:string;receivedByName:string;status:'draft'|'confirmed'|'cancelled';
  confirmedAt:string|null;note:string|null;createdAt:string;lines:ReceiptLine[];assessment:Assessment|null};
 export type ReceivingWorkspace={vendors:{id:string;code:string;name:string;isActive:boolean}[];invoices:Invoice[];receipts:Receipt[];
  items:{id:string;itemCode:string;name:string;unit:string;trackLot:boolean;trackExpiry:boolean;catalogNo:string|null;vendorIds:string[];locationIds:string[];lots:{id:string;lotNumber:string;expiryDate:string|null}[]}[];
- locations:{id:string;code:string;name:string}[];today:string};
+ locations:{id:string;code:string;name:string}[];today:string;supplierCodes:SupplierItemCode[]};
 
 /** Everything the receiving page needs: vendors, open and recent invoices, recent receipts with their assessment, active items with their lots. */
 export async function receivingWorkspace(db:Queryable,user:Staff,options:{receiptLimit?:number}={}):Promise<ReceivingWorkspace>{
@@ -61,7 +62,7 @@ export async function receivingWorkspace(db:Queryable,user:Staff,options:{receip
   FROM stock_item i WHERE i.is_active ORDER BY i.item_code`);
  const locations=(await q('SELECT id,code,name FROM stock_location WHERE is_active ORDER BY code')).map(r=>({id:s(r.id),code:s(r.code),name:s(r.name)}));
  return {vendors,invoices,receipts,items:items.map(r=>({id:s(r.id),itemCode:s(r.item_code),name:s(r.name),unit:s(r.unit),trackLot:Boolean(r.track_lot),trackExpiry:Boolean(r.track_expiry),catalogNo:ns(r.catalog_no),
-  vendorIds:(r.vendor_ids as string[])??[],locationIds:(r.location_ids as string[])??[],lots:(r.lots as {id:string;lotNumber:string;expiryDate:string|null}[])??[]})),locations,today:await bkkToday(db)};
+  vendorIds:(r.vendor_ids as string[])??[],locationIds:(r.location_ids as string[])??[],lots:(r.lots as {id:string;lotNumber:string;expiryDate:string|null}[])??[]})),locations,today:await bkkToday(db),supplierCodes:await listSupplierCodes(db)};
 }
 /** Receipts with their lines, event number and assessment; `where` filters stock_receipt r. */
 export async function receiptsWhere(db:Queryable,where:string,params:unknown[]):Promise<Receipt[]>{
@@ -80,7 +81,7 @@ export async function receiptsWhere(db:Queryable,where:string,params:unknown[]):
   productCondition:ns(r.product_condition) as Assessment['productCondition'],documentation:ns(r.documentation) as Assessment['documentation'],itemCorrectness:ns(r.item_correctness) as Assessment['itemCorrectness'],
   coldChainApplicable:r.cold_chain_applicable==null?null:Boolean(r.cold_chain_applicable),coldChainCondition:ns(r.cold_chain_condition) as Assessment['coldChainCondition'],hasComplaint:r.has_complaint==null?null:Boolean(r.has_complaint),
   note:ns(r.note),reasonCodes:(r.reason_codes as string[])??[],otherReasonDetail:ns(r.other_reason_detail),acceptanceDecision:ns(r.acceptance_decision),assessedByName:ns(r.assessed_by_name),assessedAt:ns(r.assessed_at),revisionCount:n(r.revisions)} as Assessment]));
- return rows.map(r=>({id:s(r.id),receiptNo:ns(r.receipt_no),eventNumber:ns(r.event_number),invoiceId:ns(r.invoice_id),vendorId:s(r.vendor_id),receivedDate:s(r.received_date).slice(0,10),receivedByName:s(r.received_by_name),
+ return rows.map(r=>({id:s(r.id),receiptNo:ns(r.receipt_no),source:(s(r.source)||'manual') as Receipt['source'],eventNumber:ns(r.event_number),invoiceId:ns(r.invoice_id),vendorId:s(r.vendor_id),receivedDate:s(r.received_date).slice(0,10),receivedByName:s(r.received_by_name),
   status:s(r.status) as Receipt['status'],confirmedAt:ns(r.confirmed_at),note:ns(r.note),createdAt:s(r.created_at),lines:lines.get(s(r.id))??[],assessment:assessments.get(s(r.id))??null}));
 }
 
@@ -130,8 +131,11 @@ const lineBarcode=z.strictObject({raw:z.string().min(1).max(4000),symbology:z.st
  gtin:z.string().max(20).nullish().transform(v=>v??null),lot:z.string().max(120).nullish().transform(v=>v??null),expiry:isoDate.nullish().transform(v=>v??null),manufactureDate:isoDate.nullish().transform(v=>v??null),
  bestBefore:isoDate.nullish().transform(v=>v??null),additionalProductId:z.string().max(60).nullish().transform(v=>v??null),serial:z.string().max(60).nullish().transform(v=>v??null)});
 const receiptLineInput=z.strictObject({barcode:lineBarcode.nullish().transform(v=>v??null),invoiceLineId:uuid.nullish().transform(v=>v??null),stockItemId:uuid,stockLotId:uuid.nullish().transform(v=>v??null),lotNumber:opt(120),
- expiryDate:isoDate.nullish().transform(v=>v??null),locationId:uuid,receivedQty:qty,acceptanceReasonCode:z.enum(ACCEPTANCE_REASON_CODES).nullish().transform(v=>v??null),acceptanceReasonNote:opt(1000)});
-export const receiptInput=z.strictObject({vendorId:uuid,invoiceId:uuid.nullish().transform(v=>v??null),receiptNo:opt(100),receivedDate:isoDate.optional(),note:opt(1000),lines:z.array(receiptLineInput).min(1).max(200)});
+ expiryDate:isoDate.nullish().transform(v=>v??null),locationId:uuid,receivedQty:qty,
+ /** Supplier Bill (S4): with no invoice line, the Bill quantity is the expected quantity for the LOT (BM receive-wizard). */
+ expectedQty:qty.nullish().transform(v=>v??null),acceptanceReasonCode:z.enum(ACCEPTANCE_REASON_CODES).nullish().transform(v=>v??null),acceptanceReasonNote:opt(1000)});
+export const receiptInput=z.strictObject({vendorId:uuid,invoiceId:uuid.nullish().transform(v=>v??null),receiptNo:opt(100),receivedDate:isoDate.optional(),note:opt(1000),
+ source:z.enum(['manual','scan','import']).optional(),lines:z.array(receiptLineInput).min(1).max(200)});
 /** BM assertReceiptInvoiceLinks: a receipt linked to an invoice must match its vendor and lines, and the invoice must be open. */
 async function assertInvoiceLinks(db:Queryable,invoiceId:string|null,vendorId:string,lines:{invoiceLineId:string|null;stockItemId:string}[]){
  const linked=[...new Set(lines.map(l=>l.invoiceLineId).filter((x):x is string=>!!x))];
@@ -156,7 +160,7 @@ export async function createReceiptDraft(db:Queryable,user:Staff,input:unknown){
  if(receivedDate>await bkkToday(db))throw new LabError('STOCK_RECEIVED_DATE_FUTURE',422);
  await db.query('SAVEPOINT stock_receipt');
  let id:string;
- try{id=(await db.query<{id:string}>('INSERT INTO stock_receipt(receipt_no,invoice_id,vendor_id,received_date,received_by,note,created_by) VALUES($1,$2,$3,$4,$5,$6,$5) RETURNING id',[v.receiptNo,v.invoiceId,v.vendorId,receivedDate,user.id,v.note])).rows[0].id;
+ try{id=(await db.query<{id:string}>('INSERT INTO stock_receipt(receipt_no,invoice_id,vendor_id,received_date,received_by,note,created_by,source) VALUES($1,$2,$3,$4,$5,$6,$5,$7) RETURNING id',[v.receiptNo,v.invoiceId,v.vendorId,receivedDate,user.id,v.note,v.source??'manual'])).rows[0].id;
   await db.query('RELEASE SAVEPOINT stock_receipt');}
  catch(e){await db.query('ROLLBACK TO SAVEPOINT stock_receipt');if((e as {code?:string}).code==='23505')throw new LabError('STOCK_RECEIPT_NO_TAKEN',409);throw e;}
  for(const [i,l] of v.lines.entries()){
@@ -164,7 +168,7 @@ export async function createReceiptDraft(db:Queryable,user:Staff,input:unknown){
   if(tor==='not_compliant'&&(!l.acceptanceReasonCode||(l.acceptanceReasonCode==='other'&&!l.acceptanceReasonNote)))throw new LabError('STOCK_TOR_REASON_REQUIRED',422,{line:i+1});
   const lineId=(await db.query<{id:string}>(`INSERT INTO stock_receipt_line(receipt_id,line_no,invoice_line_id,stock_item_id,stock_lot_id,lot_number,expiry_date,location_id,expected_qty,received_qty,
    tor_expiry_compliance,remaining_shelf_life_days,receipt_decision,acceptance_reason_code,acceptance_reason_note,sort_order) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$2) RETURNING id`,
-   [id,i+1,l.invoiceLineId,l.stockItemId,l.stockLotId,l.lotNumber,l.expiryDate,l.locationId,l.invoiceLineId?links.get(l.invoiceLineId)?.expected??null:null,l.receivedQty,
+   [id,i+1,l.invoiceLineId,l.stockItemId,l.stockLotId,l.lotNumber,l.expiryDate,l.locationId,l.invoiceLineId?links.get(l.invoiceLineId)?.expected??null:l.expectedQty,l.receivedQty,
     tor,remainingShelfLife(l.expiryDate,receivedDate),tor==='not_compliant'?'accepted_with_justification':'accepted',tor==='not_compliant'?l.acceptanceReasonCode:null,tor==='not_compliant'?l.acceptanceReasonNote:null])).rows[0].id;
   const b=l.barcode;
   if(b)await db.query(`INSERT INTO stock_receipt_line_barcode(receipt_line_id,barcode_raw,symbology,standard,gtin,lot,expiry,manufacture_date,best_before,additional_product_id,serial)
