@@ -96,6 +96,15 @@ it('installed baseline migration 157 has identical bytes and the post-baseline i
   '233_worker_queue_resolution.sql',
   '234_lab_staff_certifier_equivalent.sql',
   '235_run_photo_ln_halos_ranges.sql',
+  // 236-242: reagent stock (Owner 2026-12-01, port of Stock-BM): core ledger, photos, receiving, vendor evaluation, issue evidence,
+  // manufacturer barcodes and the Supplier Bill import. Stock tables only; no clinical table or guard changes.
+  '236_stock_core.sql',
+  '237_stock_photos.sql',
+  '238_stock_receiving.sql',
+  '239_stock_vendor_evaluation.sql',
+  '240_stock_vendor_issue_evidence.sql',
+  '241_stock_barcodes.sql',
+  '242_stock_supplier_bill.sql',
  ]);
  expect(readFileSync('db/migrations/159_pdf_archive_retry.sql','utf8')).not.toMatch(/CREATE FUNCTION|SECURITY DEFINER|GRANT EXECUTE/i);
 });

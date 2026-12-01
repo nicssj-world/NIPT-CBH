@@ -47,8 +47,10 @@ describe('FINAL OWNER LOCK — photos are optional and never gate clinical work'
  it('no workflow table, constraint, trigger or function depends on run photos',async()=>{
   const fns=(await db.query<{proname:string}>("SELECT proname FROM pg_proc WHERE prosrc ILIKE '%run_photo%' AND proname NOT LIKE 'run\\_photo\\_%'")).rows;
   expect(fns).toEqual([]);
-  const fks=(await db.query<{table:string}>("SELECT conrelid::regclass::text \"table\" FROM pg_constraint WHERE contype='f' AND confrelid::regclass::text LIKE 'run_photo%' AND conrelid::regclass::text NOT LIKE 'run_photo%'")).rows;
-  expect(fks).toEqual([]);
+  const fks=(await db.query<{table:string;ref:string}>("SELECT conrelid::regclass::text \"table\",confrelid::regclass::text ref FROM pg_constraint WHERE contype='f' AND confrelid::regclass::text LIKE 'run_photo%' AND conrelid::regclass::text NOT LIKE 'run_photo%' ORDER BY 1")).rows;
+  // Reagent stock (Owner 2026-12-01) keeps its photos and vendor-issue evidence in the same file store, so those two stock tables
+  // name the store root. Stock is not clinical work; nothing clinical may reference run photos.
+  expect(fks).toEqual([{table:'stock_photo',ref:'run_photo_storage_root'},{table:'stock_vendor_issue_evidence',ref:'run_photo_storage_root'}]);
   const triggers=(await db.query<{t:string}>("SELECT tgrelid::regclass::text t FROM pg_trigger WHERE NOT tgisinternal AND tgfoid IN (SELECT oid FROM pg_proc WHERE proname LIKE 'run\\_photo%') AND tgrelid::regclass::text NOT LIKE 'run_photo%'")).rows;
   expect(triggers).toEqual([]);
  });
