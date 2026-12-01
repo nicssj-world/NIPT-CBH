@@ -1,5 +1,8 @@
-// Port of Stock-BM lib/bm/csv.ts (balances and movements; the vendor performance export comes with vendor evaluation).
+// Port of Stock-BM lib/bm/csv.ts: balances, movements and vendor performance.
 import {formatDate,formatDateTime,formatQuantity,type StockWorkspace} from './rules';
+import {CRITERION_LABELS,ISSUE_STATUS_LABELS,ISSUE_TYPE_LABELS} from './vendor-vocab';
+import type {Snapshot} from './evaluation';
+import type {VendorIssue} from './receiving';
 
 function escapeCsv(value:unknown){
  let text=String(value??'');
@@ -33,4 +36,17 @@ export function filterByVendor(workspace:StockWorkspace,vendorId:string|null):St
  return {...workspace,items,transactions,activeItemCount:activeItems.length,lowStockItemCount:activeItems.filter(i=>i.isLowStock).length,
   expiringLotCount:stockedLots.filter(l=>l.expiryState==='expiring').length,expiredLotCount:stockedLots.filter(l=>l.expiryState==='expired').length,
   locationCount:workspace.locations.filter(l=>l.isActive&&activeLocationIds.has(l.id)).length};
+}
+
+/** BM buildVendorPerformanceCsv: the 8 criteria of one fiscal year, the coverage, and the vendor's issues. */
+export function buildVendorPerformanceCsv(p:Snapshot,issues:VendorIssue[]){
+ const rows:unknown[][]=[['ผู้ขาย','ปีงบประมาณ (พ.ศ.)','เกณฑ์','ตัวตั้ง','ตัวหาร','ผล (%)']];
+ for(const c of p.criteria)rows.push([`${p.vendor.vendorCode} · ${p.vendor.name}`,p.fiscalYear,CRITERION_LABELS[c.criterionCode]??c.criterionCode,c.numerator,c.applicable?c.denominator:'N/A',c.percentage==null?'N/A':c.percentage]);
+ rows.push([]);
+ rows.push(['ช่วงข้อมูล',p.coverage.startDate,p.coverage.endDate,'ตรวจรับแล้ว',p.coverage.completed,'ค้างประเมิน',p.coverage.pending]);
+ rows.push(['ตัวเลขนี้เป็นข้อมูลสด ไม่ใช่คะแนนอย่างเป็นทางการ']);
+ rows.push([]);
+ rows.push(['รหัสปัญหา','ประเภท','สถานะ','เปิดเมื่อ','รายละเอียด','หมายเหตุการแก้ไข']);
+ for(const i of issues)rows.push([i.id,ISSUE_TYPE_LABELS[i.issueType]??i.issueType,ISSUE_STATUS_LABELS[i.status]??i.status,i.openedAt,i.description,i.resolutionNote??'']);
+ return csv(rows);
 }

@@ -27,3 +27,12 @@ export async function uploadStockPhoto(file:File,meta:{target:"item"|"location";
  return d as {photoId:string;replayed:boolean};
 }
 export const stockPhotoUrl=(id:string,variant:"thumb"|"original")=>`/api/stock/photos/${id}/file?variant=${variant}`;
+
+/** หลักฐานประกอบปัญหาผู้ขาย: one image or PDF per request. */
+export async function uploadIssueEvidence(file:File,issueId:string){
+ const form=new FormData();form.append("meta",JSON.stringify({issueId,idempotencyKey:newKey()}));form.append("file",file,file.name||"evidence");
+ const r=await fetch("/api/stock/issue-evidence/upload",{method:"POST",cache:"no-store",headers:{"x-csrf-token":csrf()},body:form});
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok)throw new LabFailure(d.code??"REQUEST_FAILED",d.error??"อัปโหลดไม่สำเร็จ กรุณาลองอีกครั้ง",d.details,r.status);
+ return d as {evidenceId:string};
+}

@@ -1,6 +1,7 @@
 "use client";
 import {useCallback,useEffect,useState} from "react";
 import type {StockVendor} from "../../../packages/stock/service";
+import Link from "next/link";
 import {stockApi,errorText} from "./stock-api";
 
 // Port of the vendor master of Stock-BM components/vendor-admin.tsx (labels kept). Vendor evaluation (receipt assessments,
@@ -33,7 +34,8 @@ export function VendorsView({canWrite,saved,failed}:{canWrite:boolean;saved:Save
   catch(e){failed(errorText(e,"อัปเดต vendor ไม่สำเร็จ"));}finally{setBusy(false);}
  }
  return <div className="stock-view">
-  <header className="stock-head"><div><p className="stock-eyebrow">Vendors</p><h2>ผู้ขาย / Vendors</h2><p className="page-meta">ทะเบียนคู่ค้า · ใช้เป็น master data ก่อนเปิดรับเข้าใหม่</p></div></header>
+  <header className="stock-head"><div><p className="stock-eyebrow">Vendors</p><h2>ผู้ขาย / Vendors</h2><p className="page-meta">ทะเบียนคู่ค้า · ใช้เป็น master data ก่อนเปิดรับเข้าใหม่</p></div>
+   <div className="row"><Link className="button secondary" href="/stock/policy">นโยบายประเมินผู้ขาย</Link>{canWrite&&<Link className="button secondary" href="/stock/signature">ตำแหน่งและลายเซ็นของฉัน</Link>}</div></header>
   {canWrite&&<form className="stock-panel" onSubmit={submit}>
    <h3>{editing?"แก้ไข vendor":"เพิ่ม vendor"}</h3>
    <div className="form-grid">
@@ -45,7 +47,7 @@ export function VendorsView({canWrite,saved,failed}:{canWrite:boolean;saved:Save
   </form>}
   {vendors===null?<p className="help">กำลังโหลด…</p>:!vendors.length?<p className="help">ยังไม่มี vendor</p>:
   <div className="table-scroll"><table className="data-table"><thead><tr><th>Vendor code</th><th>ชื่อ vendor</th><th>เลขประจำตัวผู้เสียภาษี</th><th>ผู้ติดต่อ</th><th>โทรศัพท์</th><th className="num">Items</th><th>Status</th>{canWrite&&<th/>}</tr></thead>
-   <tbody>{vendors.map(v=><tr key={v.id}><td className="mono">{v.code}</td><td>{v.name}{v.legalName&&<span className="help stock-sub">{v.legalName}</span>}</td><td className="mono">{v.taxId?`${v.taxId} · ${v.taxBranchCode}`:"-"}</td><td>{v.contactPerson??"-"}</td><td>{v.phone??"-"}</td><td className="num">{v.itemCount}</td>
+   <tbody>{vendors.map(v=><tr key={v.id}><td className="mono">{v.code}</td><td><Link href={`/stock/vendors/${v.id}`}>{v.name}</Link>{v.legalName&&<span className="help stock-sub">{v.legalName}</span>}</td><td className="mono">{v.taxId?`${v.taxId} · ${v.taxBranchCode}`:"-"}</td><td>{v.contactPerson??"-"}</td><td>{v.phone??"-"}</td><td className="num">{v.itemCount}</td>
     <td>{v.isActive?<span className="badge success">Active</span>:<span className="badge neutral">Inactive</span>}</td>
     {canWrite&&<td className="row">
      <button type="button" className="button secondary small" onClick={()=>{setEditing(v);setForm({name:v.name,legalName:v.legalName??"",taxId:v.taxId??"",taxBranchCode:v.taxBranchCode,address:v.address??"",contactPerson:v.contactPerson??"",phone:v.phone??"",email:v.email??"",note:v.note??""});window.scrollTo({top:0,behavior:"smooth"});}}>แก้ไข</button>

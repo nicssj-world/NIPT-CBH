@@ -7,7 +7,7 @@ import type {StockWorkspace} from "../../../../packages/stock/rules";
 import {StockConsole,type StockView} from "../../../components/stock/stock-console";
 import type {MovementMode} from "../../../components/stock/movements-view";
 
-const VIEWS=new Set<StockView>(["inventory","movements","master","vendors"]);
+const VIEWS=new Set<StockView>(["inventory","movements","receiving","master","vendors"]);
 const MODES=new Set<MovementMode>(["receive","issue","move","adjust","history"]);
 const ID=/^[0-9a-f-]{36}$/i;
 /** น้ำยาและวัสดุ (Owner 2026-12-01, port of Stock-BM): LAB_STAFF (and APP_ADMIN) work the stock; the auditor reads. */

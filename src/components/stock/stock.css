@@ -197,3 +197,62 @@
  .stock-report-page .print-hidden{display:none !important}
  .stock-report-sheet{max-width:none;margin:0;padding:0;box-shadow:none}
 }
+
+/* Round S2: receiving, assessment, vendor evaluation (Owner 2026-12-01). */
+.stock-plain-list{display:grid;gap:0;margin:0;padding:0;list-style:none}
+.stock-plain-list li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--color-line)}
+.stock-plain-list li:last-child{border-bottom:0}
+.stock-pending{border-color:var(--color-warning);background:var(--warn-bg)}
+.stock-details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600;color:var(--color-brand)}
+.stock-details[open]{display:grid;gap:10px}
+.stock-invoice{display:grid;gap:6px;padding:12px;border:1px solid var(--color-line);border-radius:10px}
+.stock-invoice-head{justify-content:space-between;align-items:flex-start;gap:8px}
+.stock-invoice-head p{margin:2px 0 0}
+.stock-invoice-line{grid-template-columns:repeat(4,minmax(0,1fr));padding-top:8px;border-top:1px dashed var(--color-line)}
+.stock-qty-input{width:7.5rem}
+.stock-exception{display:grid;gap:8px;margin:0;padding:12px;border:1px solid var(--color-danger);border-radius:10px;background:var(--bad-bg)}
+.stock-exception legend{font-weight:700;color:var(--color-danger);padding:0 4px}
+.stock-chipset{display:flex;flex-wrap:wrap;gap:8px}
+.stock-chip-option{position:relative;display:inline-flex}
+.stock-chip-option input{position:absolute;opacity:0;width:1px;height:1px}
+.stock-chip-option span{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--input-line,var(--color-line));border-radius:8px;background:var(--color-surface);font-weight:600;cursor:pointer}
+.stock-chip-option.is-selected span{background:var(--sign-soft,var(--raised));border-color:var(--sign-edge,var(--color-brand));box-shadow:inset 0 0 0 1px var(--sign-edge,var(--color-brand))}
+.stock-chip-option input:focus-visible+span{outline:3px solid var(--color-focus);outline-offset:3px}
+.stock-assessment{width:min(100%,720px)}
+.stock-question{display:grid;gap:6px}
+.stock-fy{align-items:center;gap:10px}
+.stock-issue-list{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.stock-issue-list>li{display:grid;gap:6px;padding:12px;border:1px solid var(--color-line);border-radius:10px}
+.stock-issue-list p{margin:0}
+.stock-signature-current{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.stock-signature-current img{max-height:80px;border:1px solid var(--color-line);border-radius:8px;background:#fff}
+.stock-signature-pad{width:min(100%,600px);height:auto;aspect-ratio:3/1;border:1px dashed var(--input-line,var(--color-line));border-radius:10px;background:#fff;touch-action:none}
+.stock-report-signers{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;text-align:center;break-inside:avoid}
+.stock-report-signers img{max-height:70px;max-width:100%}
+.stock-report-signers p{margin:2px 0}
+@media (max-width:700px){.stock-invoice-line,.stock-report-signers{grid-template-columns:1fr}}
+.stock-fy select{width:auto;min-width:10rem}
+
+/* Vendor performance: coverage donut and 5-year trend (BM vendor-performance.tsx); colours come from the theme, no inline styles. */
+.stock-perf-charts{display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:16px;align-items:start}
+.stock-donut-card,.stock-trend-card{display:grid;gap:8px;padding:12px;border:1px solid var(--color-line);border-radius:10px;justify-items:center;text-align:center}
+.stock-trend-card{justify-items:stretch;text-align:left}
+.stock-donut-card h4,.stock-trend-card h4{margin:0}
+.stock-donut{width:128px;height:128px}
+.stock-donut-track{stroke:var(--raised)}
+.stock-donut-fill{stroke:var(--color-brand)}
+.stock-chart-ink{fill:var(--color-ink)}
+.stock-trend{width:100%;max-width:720px;height:auto}
+.stock-chart-axis{stroke:var(--color-line)}
+.stock-chart-label{fill:var(--color-muted)}
+.stock-chart-receipts{fill:var(--color-info,#155e99)}
+.stock-chart-issues{fill:var(--color-danger)}
+.stock-chart-score{stroke:var(--color-success)}
+.stock-chart-score-dot{fill:var(--color-success)}
+.stock-chart-score-text{fill:var(--color-success)}
+.stock-link{all:unset;cursor:pointer;color:var(--color-brand);text-decoration:underline}
+.stock-link[aria-current="true"]{font-weight:700}
+.stock-link:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}
+.stock-evidence{display:grid;gap:6px}
+.stock-file-button{justify-self:start;cursor:pointer}
+@media (max-width:800px){.stock-perf-charts{grid-template-columns:1fr}}

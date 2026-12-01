@@ -6,12 +6,13 @@ import {InventoryView} from "./inventory-view";
 import {MovementsView,MODES,type MovementMode} from "./movements-view";
 import {MasterDataView} from "./master-data-view";
 import {VendorsView} from "./vendors-view";
+import {ReceivingView} from "./receiving-view";
 import "../shared/console.css";
 import "./stock.css";
 
 /** น้ำยาและวัสดุ (Owner 2026-12-01; port of Stock-BM): คลัง, รับ-จ่าย, ข้อมูลหลัก, ผู้ขาย and the printable summary. */
-export type StockView="inventory"|"movements"|"master"|"vendors";
-const VIEWS:{view:StockView;label:string}[]=[{view:"inventory",label:"คลัง / Inventory"},{view:"movements",label:"รับ-จ่าย / Movements"},{view:"master",label:"ข้อมูลหลัก / Admin"},{view:"vendors",label:"ผู้ขาย / Vendors"}];
+export type StockView="inventory"|"movements"|"receiving"|"master"|"vendors";
+const VIEWS:{view:StockView;label:string}[]=[{view:"inventory",label:"คลัง / Inventory"},{view:"movements",label:"รับ-จ่าย / Movements"},{view:"receiving",label:"รับของ / Receiving"},{view:"master",label:"ข้อมูลหลัก / Admin"},{view:"vendors",label:"ผู้ขาย / Vendors"}];
 
 export function StockConsole({initialData,canWrite,initialView,initialMode,initialParams}:{initialData:StockWorkspace;canWrite:boolean;initialView:StockView;initialMode:MovementMode;initialParams:Record<string,string>}){
  const [data,setData]=useState(initialData),[view,setView]=useState<StockView>(initialView),[mode,setMode]=useState<MovementMode>(initialMode);
@@ -37,6 +38,7 @@ export function StockConsole({initialData,canWrite,initialView,initialMode,initi
   {view==="inventory"&&<InventoryView data={data} canWrite={canWrite} reload={reload} go={go} defaultLocationId={params.locationId}/>}
   {view==="movements"&&<MovementsView mode={canWrite?mode:"history"} data={data} canWrite={canWrite} params={params} saved={saved} failed={failed} reload={reload}/>}
   {view==="master"&&canWrite&&<MasterDataView data={data} canWrite={canWrite} saved={saved} failed={failed}/>}
+  {view==="receiving"&&<ReceivingView canWrite={canWrite} saved={saved} failed={failed}/>}
   {view==="vendors"&&<VendorsView canWrite={canWrite} saved={saved} failed={failed}/>}
  </section>;
 }

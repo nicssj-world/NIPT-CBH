@@ -277,3 +277,16 @@ GRANT SELECT ON stock_category,stock_location,stock_item,stock_item_location,sto
 -- รูปน้ำยา / รูปตำแหน่ง (migration 237).
 GRANT SELECT,INSERT,UPDATE ON stock_photo TO app_rw;
 GRANT SELECT ON stock_photo TO report_ro;
+-- รับของแบบ Invoice + ผลตรวจรับ + ปัญหาผู้ขาย (migration 238): drafts edited by the web role (guard triggers keep confirmation and closing inside the stock_* functions).
+GRANT SELECT,INSERT,UPDATE ON stock_invoice,stock_invoice_line,stock_receipt TO app_rw;
+GRANT SELECT,INSERT,UPDATE,DELETE ON stock_receipt_line TO app_rw;
+GRANT SELECT ON stock_vendor_evaluation_settings,stock_receipt_event_number,stock_receipt_assessment,stock_receipt_assessment_revision,stock_vendor_issue TO app_rw;
+GRANT EXECUTE ON FUNCTION stock_is_actor(uuid),stock_fiscal_year_be(date),stock_add_calendar_months(date,integer),stock_tor_expiry_compliance(date,date,integer),stock_invoice_line_received(uuid),stock_confirm_receipt(uuid,uuid),stock_complete_assessment(uuid,uuid,jsonb),stock_revise_assessment(uuid,uuid,jsonb),stock_close_invoice_short(uuid,uuid,text),stock_open_vendor_issue(uuid,uuid,text,text,uuid,uuid),stock_resolve_vendor_issue(uuid,uuid,text,text),stock_cancel_vendor_issue(uuid,uuid,text,text) TO app_rw;
+GRANT SELECT ON stock_invoice,stock_invoice_line,stock_receipt,stock_receipt_line,stock_vendor_evaluation_settings,stock_receipt_event_number,stock_receipt_assessment,stock_receipt_assessment_revision,stock_vendor_issue TO report_ro;
+-- ประเมินผู้ขาย (migration 239): the web role reads policies, evaluations and follow-ups, never the signer table.
+GRANT SELECT ON stock_vendor_evaluation_policy,stock_vendor_evaluation_policy_criterion,stock_vendor_annual_evaluation,stock_vendor_annual_revision,stock_vendor_annual_followup TO app_rw;
+GRANT EXECUTE ON FUNCTION stock_policy_for_fiscal_year(integer),stock_save_policy_proposal(uuid,uuid,jsonb,jsonb),stock_approve_policy(uuid,uuid),stock_set_user_position(uuid,uuid,text),stock_save_user_signature(uuid,text),stock_clear_user_signature(uuid),stock_my_signer(uuid),stock_list_signers(uuid),stock_vendor_performance(uuid,integer),stock_vendor_evaluation_live_snapshot(uuid,integer),stock_evidence_hash(jsonb),stock_create_annual_draft(uuid,uuid,integer),stock_save_annual_draft(uuid,uuid,jsonb),stock_refresh_annual_draft(uuid,uuid),stock_finalize_annual(uuid,uuid),stock_update_annual_followup(uuid,uuid,uuid,text,uuid,date,text,text,timestamptz) TO app_rw;
+GRANT SELECT ON stock_vendor_evaluation_policy,stock_vendor_evaluation_policy_criterion,stock_vendor_annual_evaluation,stock_vendor_annual_revision,stock_vendor_annual_followup TO report_ro;
+-- หลักฐานประกอบปัญหาผู้ขาย (migration 240).
+GRANT SELECT,INSERT,UPDATE ON stock_vendor_issue_evidence TO app_rw;
+GRANT SELECT ON stock_vendor_issue_evidence TO report_ro;
