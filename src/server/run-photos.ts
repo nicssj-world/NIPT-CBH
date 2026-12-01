@@ -20,7 +20,7 @@ const MESSAGES:Record<string,string>={
  TAKEN_ON_FUTURE:"วันที่ถ่ายภาพอยู่ในอนาคต",TAKEN_ON_TOO_OLD:"วันที่ถ่ายภาพเก่าเกินไป กรุณาตรวจปี พ.ศ.",RUN_PHOTO_RETRACTED:"ภาพนี้ถูกถอนออกแล้ว แก้ไขต่อไม่ได้",RUN_PHOTO_SAME_RUN:"ภาพอยู่ใน Run นี้อยู่แล้ว",
  RUN_PHOTO_NO_RUN:"ภาพหลอดตัวอย่างนี้ไม่ได้อยู่ใน Run — ค้นหาได้จากเลข LN Halos ที่ระบุไว้",
  LN_HALOS_RANGE_INCOMPLETE:"ระบุเลข LN Halos ให้ครบทั้ง \"ตั้งแต่\" และ \"ถึง\"",LN_HALOS_RANGE_ORDER:"เลข LN Halos \"ถึง\" ต้องไม่น้อยกว่า \"ตั้งแต่\"",
- LN_HALOS_RANGE_REQUIRED:"ภาพหลอดตัวอย่างต้องระบุเลข LN Halos ตั้งแต่–ถึง เพื่อให้ค้นหาเจอ",SAMPLE_ORDER_NEEDS_RUN:"ลำดับตัวอย่าง 1–48 ใช้กับภาพที่อยู่ใน Run เท่านั้น",
+ LN_HALOS_RANGE_REQUIRED:"ภาพหลอดตัวอย่างต้องระบุเลข LN Halos ตั้งแต่–ถึง เพื่อให้ค้นหาเจอ",SAMPLE_ORDER_NEEDS_RUN:"ลำดับตัวอย่าง 1–48 ใช้กับภาพที่อยู่ใน Run เท่านั้น",LN_HALOS_RANGE_TWICE:"ส่งเลข LN Halos มาสองแบบพร้อมกัน — โหลดหน้าใหม่แล้วลองอีกครั้ง",
  RUN_QUERY_INVALID:"กรอกเลข Run เช่น 12, Run012 หรือ 012/2026",LN_HALOS_QUERY_INVALID:"LN Halos มีรูปแบบ เช่น 26B261018001",LN_HIS_QUERY_INVALID:"LN HIS เป็นตัวเลขเท่านั้น",
  STORAGE_TEST_FAILED:"ทดสอบที่เก็บไม่ผ่าน จึงยังไม่เปลี่ยน Path — ดูรายการตรวจด้านล่าง",STORAGE_TEST_PATH_MISMATCH:"Path ที่ทดสอบไม่ตรงกับ Path ที่จะบันทึก",STORAGE_PATH_UNCHANGED:"Path นี้เป็นที่เก็บที่ใช้งานอยู่แล้ว",
  PATH_LENGTH:"Path ว่างหรือยาวเกิน 400 ตัวอักษร",PATH_CONTROL_CHARACTER:"Path มีอักขระควบคุม",PATH_DEVICE_NAMESPACE:"ไม่รับ Path แบบ \\\\?\\ หรือ \\\\.\\",PATH_NOT_ABSOLUTE:"ใช้ Path เต็ม เช่น D:\\NIPT-CBH\\RunPhotos หรือ \\\\LAB-SERVER\\NIPT-Photos",

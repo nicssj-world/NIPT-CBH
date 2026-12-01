@@ -430,6 +430,12 @@ input::placeholder,textarea::placeholder {color:var(--color-muted);opacity:1;}
 .tube-upload-body .tube-range {grid-column:1 / -1;}
 .tube-upload-body .tube-range .photo-range {grid-template-columns:minmax(0,24ch) auto minmax(0,24ch);justify-content:start;}
 @media(max-width:600px){.tube-upload-body .tube-range .photo-range {grid-template-columns:1fr;}}
+/* Several LN Halos numbers or ranges per photo (Owner 2026-12-01): one row each, with a remove button. */
+.halos-rows {display:grid;gap:var(--space-2);justify-items:start;}
+.halos-rows > div {width:100%;}
+.photo-range.halos-row,.tube-upload-body .tube-range .photo-range.halos-row {grid-template-columns:minmax(0,24ch) auto minmax(0,24ch) auto;justify-content:start;}
+.halos-row .button {margin:0;}
+@media(max-width:600px){.photo-range.halos-row,.tube-upload-body .tube-range .photo-range.halos-row {grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;gap:var(--space-1);}}
 .photo-capture > div {position:relative;}
 .photo-capture .button {width:100%;min-height:64px;font-size:16px;margin:0;cursor:pointer;}
 .photo-capture input[type="file"] {position:absolute;inset:0;width:1px;height:1px;opacity:0;pointer-events:none;}

@@ -10,6 +10,8 @@ import {labApi,failureText,bkk,LabFailure} from "../p4/lab-api";
 import {makeThumbnail,uploadOne,newKey,fileUrl,formatBytes} from "./photo-client";
 import {coverage,rangeText} from "./labels";
 import {Thumb} from "./thumb";
+import {TubePhotoGrid} from "./tube-photos";
+import {HalosRangesField,useHalosRows,halosSpansText} from "./halos-ranges";
 
 type Placement=RunGallery["placement"];
 const RENDERABLE=new Set(["image/jpeg","image/png","image/webp"]);
@@ -87,7 +89,6 @@ function Uploader({run,placement,onUploaded}:{run:RunGallery["run"];placement:Pl
 type RunOption={id:string;runLabel:string};
 /** `run` null = tube photos without a Run (Owner 2026-11-24): the viewer shows and edits their LN Halos range, and has no move to another Run. */
 type ViewerProps={photos:PhotoView[];index:number|null;setIndex:(i:number|null)=>void;run:RunGallery["run"]|null;placement:Placement;onChanged:(message:string)=>void};
-export const halosRangeText=(from:string|null,to:string|null)=>from?(from===to?from:`${from} – ${to}`):null;
 /** Full-size inspection in a native modal dialog (focus trap, Esc to close); arrow keys move between photos. Per-photo form
  * state lives in ViewerContent, keyed by photo and version, so switching photos starts from that photo's saved values. */
 export function Viewer(props:ViewerProps){
@@ -102,12 +103,12 @@ function ViewerContent({p,photos,index,setIndex,run,placement,onChanged,titleId,
  const id=useId();
  const [loaded,setLoaded]=useState(false),[broken,setBroken]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false);
  const [caption,setCaption]=useState(p.caption),[from,setFrom]=useState(p.sampleFrom?.toString()??""),[to,setTo]=useState(p.sampleTo?.toString()??""),[takenOn,setTakenOn]=useState(p.takenOn),[reason,setReason]=useState(""),[target,setTarget]=useState(""),[runs,setRuns]=useState<RunOption[]|null>(null);
- const [halosFrom,setHalosFrom]=useState(p.lnHalosFrom??""),[halosTo,setHalosTo]=useState(p.lnHalosTo??"");
- const cover=run?coverage(placement,p.sampleFrom,p.sampleTo):null,halos=halosRangeText(p.lnHalosFrom,p.lnHalosTo);
+ const halosRows=useHalosRows(p.lnHalosRanges);
+ const cover=run?coverage(placement,p.sampleFrom,p.sampleTo):null,halos=halosSpansText(p.lnHalosRanges);
  const act=async(action:string,body:Record<string,unknown>,done:string)=>{setBusy(true);setError("");try{await labApi(`/api/run-photos/${p.id}`,{action,expectedRowVersion:p.rowVersion,...body});onChanged(done);}catch(e){setError(failureText(e));}finally{setBusy(false);}};
  const loadRuns=async()=>{if(runs)return;try{const r=await labApi<{runs:RunOption[]}>("/api/run-photos/search",{});setRuns(r.runs.filter(x=>x.id!==run?.id));}catch(e){setError(failureText(e));}};
- // A Run photo edits its sample order; a tube photo without a Run edits its LN Halos range instead (one number = one tube).
- const editBody=run?{caption,sampleFrom:num(from),sampleTo:num(to),takenOn}:{caption,sampleFrom:null,sampleTo:null,takenOn,lnHalosFrom:halosFrom||null,lnHalosTo:(halosTo||halosFrom)||null};
+ // A Run photo edits its sample order; a tube photo without a Run edits its LN Halos numbers or ranges instead (Owner 2026-12-01: old photos too).
+ const editBody=run?{caption,sampleFrom:num(from),sampleTo:num(to),takenOn}:{caption,sampleFrom:null,sampleTo:null,takenOn,lnHalosRanges:halosRows.filled?halosRows.spans:null};
  const renderable=RENDERABLE.has(p.mediaType);
  return <div className="photo-viewer-body">
    <div className="photo-stage">
@@ -144,9 +145,9 @@ function ViewerContent({p,photos,index,setIndex,run,placement,onChanged,titleId,
       <form className="stack" onSubmit={e=>{e.preventDefault();void act("edit",editBody,"บันทึกการแก้ไขแล้ว");}}>
        <div><label htmlFor={id+"-cap"}>คำอธิบายภาพ</label><textarea id={id+"-cap"} maxLength={1000} value={caption} onChange={e=>setCaption(e.target.value)}/></div>
        {run?<div><label htmlFor={id+"-from"}>ลำดับตัวอย่าง (คนที่)</label><div className="photo-range"><input id={id+"-from"} inputMode="numeric" aria-label="ตั้งแต่คนที่" value={from} onChange={e=>setFrom(e.target.value.replace(/\D/g,"").slice(0,2))}/><span>ถึง</span><input inputMode="numeric" aria-label="ถึงคนที่" value={to} onChange={e=>setTo(e.target.value.replace(/\D/g,"").slice(0,2))}/></div></div>
-        :<div><label htmlFor={id+"-hfrom"}>เลข LN Halos</label><div className="photo-range"><input id={id+"-hfrom"} className="mono" aria-label="LN Halos ตั้งแต่" value={halosFrom} onChange={e=>setHalosFrom(e.target.value.trim().toUpperCase())} spellCheck={false} autoComplete="off"/><span>ถึง</span><input className="mono" aria-label="LN Halos ถึง" value={halosTo} onChange={e=>setHalosTo(e.target.value.trim().toUpperCase())} spellCheck={false} autoComplete="off"/></div></div>}
+        :<div><label htmlFor={id+"-hfrom"}>เลข LN Halos</label><HalosRangesField id={id+"-hfrom"} state={halosRows} disabled={busy}/></div>}
        <div><label htmlFor={id+"-taken"}>วันที่ถ่ายภาพ</label><ThaiDateInput id={id+"-taken"} value={takenOn} onChange={setTakenOn} required/></div>
-       <button className="button" disabled={busy}>{busy?"กำลังบันทึก…":"บันทึกการแก้ไข"}</button>
+       <button className="button" disabled={busy||(!run&&!halosRows.valid)}>{busy?"กำลังบันทึก…":"บันทึกการแก้ไข"}</button>
       </form></details>
      <details onToggle={e=>{if(run&&(e.target as HTMLDetailsElement).open)void loadRuns();}}><summary>{run?"อัปโหลดผิด Run หรือภาพใช้ไม่ได้":"ภาพใช้ไม่ได้"}</summary>
       <div className="stack">
@@ -189,6 +190,12 @@ export function RunPhotoGallery({initial}:{initial:RunGallery}){
        </figcaption></figure></li>;})}</ul>
     </section>)}
   </section>
+  {/* Owner 2026-12-01: tube photos whose LN Halos range covers samples of this Run, even partly; worked out on reading, never filed here. */}
+  {data.rangePhotos.length>0&&<section className="panel" aria-labelledby="range-photos-h">
+   <div className="photo-run-head"><div><h2 id="range-photos-h">ภาพตามเลข LN Halos <span className="muted">· {data.rangePhotos.length} ภาพ</span></h2>
+    <p className="help">ภาพที่ช่วงเลข LN Halos ครอบตัวอย่างใน Run นี้ (ทั้งหมดหรือบางส่วน) ตามที่ผู้อัปโหลดระบุ — ระบบไม่ได้ยืนยันว่าเห็นหลอดนี้ในภาพ ตรวจฉลากในภาพต้นฉบับ</p></div></div>
+   <TubePhotoGrid photos={data.rangePhotos} note={p=>{const c=data.rangePhotos.find(x=>x.id===p.id)?.coversOrdinals;return c?.length?`ครอบคลุมคนที่ ${c.join(", ")} จาก ${data.placement.length} คน`:null;}} onChanged={text=>{setNotice({ok:true,text});void refresh();}}/>
+  </section>}
   {data.history.length>0&&<details className="panel p5-history"><summary>ประวัติการเปลี่ยนแปลงภาพ ({data.history.length})</summary>
    <ol className="timeline">{data.history.map((h,i)=><li key={i}><strong>{({UPLOADED:"อัปโหลด",EDITED:"แก้ไขรายละเอียด",MOVED:"ย้าย Run",RETRACTED:"ถอนออก"} as Record<string,string>)[h.type]??h.type}</strong> · {h.actor} · {bkk(h.at)}
     {h.type==="MOVED"&&<span className="muted"> · {(h.before as {runLabel?:string})?.runLabel} → {(h.after as {runLabel?:string})?.runLabel}</span>}{h.reason&&<span className="muted"> · เหตุผล: {h.reason}</span>}</li>)}</ol></details>}

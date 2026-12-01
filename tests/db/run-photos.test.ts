@@ -361,6 +361,72 @@ describe('tube photos without a Run, found by their LN Halos range',()=>{
   expect(ids(await run(t=>svc.searchRunPhotos(t,u.staff,{lnHalos:b.lnHalos})))).toEqual([]);
  });
 
+ it('a Run page shows the tube photos whose range covers any of its samples, even partly, worked out on reading (Owner 2026-12-01)',async()=>{
+  await setPendingPolicy(q(),u,'PROCEED_SYNTHETIC_LABELLED');
+  const [a,b,c,d]=await received(4);
+  // Photos taken before the Run exists.
+  const pAB=await uploadPhoto(q(),u.staff,null,{lnHalosFrom:a.lnHalos,lnHalosTo:b.lnHalos});
+  const pBD=await uploadPhoto(q(),u.staff,null,{lnHalosFrom:b.lnHalos,lnHalosTo:d.lnHalos});
+  await uploadPhoto(q(),u.staff,null,{lnHalosFrom:d.lnHalos,lnHalosTo:d.lnHalos});   // outside the Run
+  const pA=await uploadPhoto(q(),u.staff,null,{lnHalosFrom:a.lnHalos,lnHalosTo:a.lnHalos});
+  await run(t=>svc.retractPhoto(t,u.staff,pA.photoId,{expectedRowVersion:1,reason:'SYNTHETIC blurred label'}));
+  // Later a and b are placed in a Run (c and d are not).
+  const r=await run(t=>batch.createBatch(t,u.staff));
+  const attempts=await Promise.all([a,b].map(x=>attemptOf(q(),x.roundId)));
+  await run(t=>batch.assignToBatch(t,u.staff,{batchId:r.batchId,expectedVersion:0,attemptIds:attempts.map(x=>x.id)}));
+  const own=await uploadPhoto(q(),u.staff,r.batchId,{lnHalosFrom:a.lnHalos,lnHalosTo:a.lnHalos});
+  const g=await run(t=>svc.runGallery(t,u.staff,r.batchId));
+  expect(g.photos.map(p=>p.id)).toEqual([own.photoId]);                          // filed in the Run: only in its own gallery
+  const cover=Object.fromEntries(g.rangePhotos.map(p=>[p.id,p.coversOrdinals]));
+  expect(cover).toEqual({[pAB.photoId]:[1,2],[pBD.photoId]:[2]});                // full and partial cover; outside and retracted are not shown
+  expect(g.rangePhotos.every(p=>p.batchId===null&&p.runLabel===null)).toBe(true);
+  expect(await run(t=>svc.photoCounts(t,[r.batchId]))).toEqual({[r.batchId]:3});
+  expect((await run(t=>svc.searchRunPhotos(t,u.staff,{}))).runs.find(x=>x.id===r.batchId)?.photos).toBe(3);
+  // Nothing is written to the photos: a range edited to cover c only drops out of the Run page.
+  await run(t=>svc.editPhoto(t,u.staff,pBD.photoId,{expectedRowVersion:1,caption:'',sampleFrom:null,sampleTo:null,takenOn:today(),lnHalosFrom:c.lnHalos,lnHalosTo:c.lnHalos}));
+  expect((await run(t=>svc.runGallery(t,u.staff,r.batchId))).rangePhotos.map(p=>p.id)).toEqual([pAB.photoId]);
+  expect((await db.query('SELECT count(*)::int n FROM run_photo WHERE batch_id IS NULL')).rows[0]).toEqual({n:4});
+ });
+
+ it('one photo states several LN Halos numbers or ranges; only those are covered, not the gaps; an old photo is edited to several (Owner 2026-12-01)',async()=>{
+  await setPendingPolicy(q(),u,'PROCEED_SYNTHETIC_LABELLED');
+  const [a,b,c,d,e]=await received(5);
+  const multi=await uploadPhoto(q(),u.staff,null,{lnHalosRanges:[{from:d.lnHalos+'R',to:null},{from:a.lnHalos,to:b.lnHalos}]});
+  const row=async(id:string)=>(await db.query<{ln_halos_from:string;ln_halos_to:string;ln_halos_ranges:string[]|null}>('SELECT ln_halos_from,ln_halos_to,ln_halos_ranges FROM run_photo WHERE id=$1',[id])).rows[0];
+  // Sorted, suffix dropped; the envelope is the lowest and highest number.
+  expect(await row(multi.photoId)).toEqual({ln_halos_from:a.lnHalos,ln_halos_to:d.lnHalos,ln_halos_ranges:[`${a.lnHalos}-${b.lnHalos}`,`${d.lnHalos}-${d.lnHalos}`]});
+  const s=(o:Record<string,unknown>)=>run(t=>svc.searchRunPhotos(t,u.staff,o));
+  for(const x of [a,b,d])expect(ids(await s({lnHalos:x.lnHalos}))).toEqual([multi.photoId]);
+  expect(ids(await s({lnHalos:c.lnHalos}))).toEqual([]);                       // the gap inside the envelope is not covered
+  expect(ids(await s({lnHis:e.ln}))).toEqual([]);
+  const view=(await s({lnHalos:a.lnHalos})).rangePhotos.photos[0];
+  expect(view.lnHalosRanges).toEqual([{from:a.lnHalos,to:b.lnHalos},{from:d.lnHalos,to:d.lnHalos}]);
+  // One range is stored exactly as before; a bad "to" is refused per row; the database refuses a list that disagrees with the envelope.
+  const one=await uploadPhoto(q(),u.staff,null,{lnHalosRanges:[{from:e.lnHalos,to:null}]});
+  expect(await row(one.photoId)).toEqual({ln_halos_from:e.lnHalos,ln_halos_to:e.lnHalos,ln_halos_ranges:null});
+  expect(await issues(uploadPhoto(q(),u.staff,null,{lnHalosRanges:[{from:a.lnHalos,to:null},{from:c.lnHalos,to:b.lnHalos}]}))).toContain('LN_HALOS_RANGE_ORDER');
+  expect(await issues(uploadPhoto(q(),u.staff,null,{lnHalosRanges:[]}))).not.toEqual([]);
+  await expect(db.query(`UPDATE run_photo SET ln_halos_ranges=$2,row_version=row_version+1 WHERE id=$1`,[one.photoId,[`${a.lnHalos}-${a.lnHalos}`,`${b.lnHalos}-${b.lnHalos}`]])).rejects.toThrow(/run_photo_ln_halos_ranges_valid/);
+  // A Run with a and c: the photo covers only a there.
+  const r=await run(t=>batch.createBatch(t,u.staff));
+  const attempts=await Promise.all([a,c].map(x=>attemptOf(q(),x.roundId)));
+  await run(t=>batch.assignToBatch(t,u.staff,{batchId:r.batchId,expectedVersion:0,attemptIds:attempts.map(x=>x.id)}));
+  const g=await run(t=>svc.runGallery(t,u.staff,r.batchId));
+  expect(g.rangePhotos.map(p=>[p.id,p.coversOrdinals])).toEqual([[multi.photoId,[1]]]);
+  expect(await run(t=>svc.photoCounts(t,[r.batchId]))).toEqual({[r.batchId]:1});
+  // The old single-range photo is edited to several ranges; the change is recorded in its history; edits without ranges keep them.
+  await run(t=>svc.editPhoto(t,u.staff,one.photoId,{expectedRowVersion:1,caption:'',sampleFrom:null,sampleTo:null,takenOn:today(),lnHalosRanges:[{from:c.lnHalos,to:null},{from:e.lnHalos,to:null}]}));
+  expect(await row(one.photoId)).toEqual({ln_halos_from:c.lnHalos,ln_halos_to:e.lnHalos,ln_halos_ranges:[`${c.lnHalos}-${c.lnHalos}`,`${e.lnHalos}-${e.lnHalos}`]});
+  expect(ids(await s({lnHalos:c.lnHalos}))).toEqual([one.photoId]);
+  expect(ids(await s({lnHalos:d.lnHalos}))).toEqual([multi.photoId]);            // d lies between c and e but is not stated
+  const ev=(await db.query<{before:{lnHalosRanges:unknown};after:{lnHalosRanges:unknown}}>("SELECT before,after FROM run_photo_event WHERE photo_id=$1 AND event_type='EDITED'",[one.photoId])).rows[0];
+  expect(ev).toEqual(expect.objectContaining({before:expect.objectContaining({lnHalosRanges:null}),after:expect.objectContaining({lnHalosRanges:[`${c.lnHalos}-${c.lnHalos}`,`${e.lnHalos}-${e.lnHalos}`]})}));
+  await run(t=>svc.editPhoto(t,u.staff,one.photoId,{expectedRowVersion:2,caption:'แร็ค 2',sampleFrom:null,sampleTo:null,takenOn:today()}));
+  expect((await row(one.photoId)).ln_halos_ranges).toHaveLength(2);
+  expect((await run(t=>svc.runGallery(t,u.staff,r.batchId))).rangePhotos.map(p=>[p.id,p.coversOrdinals]).sort()).toEqual([[multi.photoId,[1]],[one.photoId,[2]]].sort());
+  expect(await code(run(t=>svc.editPhoto(t,u.staff,one.photoId,{expectedRowVersion:3,caption:'',sampleFrom:null,sampleTo:null,takenOn:today(),lnHalosRanges:null})))).toBe('LN_HALOS_RANGE_REQUIRED');
+ });
+
  it('auditors read tube photos but cannot upload; ANC and approvers get nothing',async()=>{
   const [a]=await received(1);
   await uploadPhoto(q(),u.staff,null,{lnHalosFrom:a.lnHalos,lnHalosTo:a.lnHalos});

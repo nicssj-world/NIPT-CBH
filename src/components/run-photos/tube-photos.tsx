@@ -10,11 +10,8 @@ import {ThaiDateInput} from "../shared/thai-date-input";
 import {failureText,LabFailure} from "../p4/lab-api";
 import {makeThumbnail,uploadOne,newKey,formatBytes} from "./photo-client";
 import {Thumb} from "./thumb";
-import {Viewer,Icon,CAMERA,IMAGES,PHOTO_RENDERABLE,halosRangeText} from "./run-gallery";
-
-/** LN Halos as staff type it: the 12-character base YYBYYMMDDNNN; a suffix (D, -1, -2, R) is ignored, as the server does. */
-const HALOS=/^[0-9]{2}B[0-9]{9}$/;
-const base=(v:string)=>v.trim().toUpperCase().slice(0,12);
+import {Viewer,Icon,CAMERA,IMAGES,PHOTO_RENDERABLE} from "./run-gallery";
+import {HalosRangesField,useHalosRows,halosSpansText} from "./halos-ranges";
 
 type Item={key:string;file:File;preview:string|null;thumb:Blob|null;status:"preparing"|"ready"|"uploading"|"done"|"duplicate"|"error";progress:number;message:string};
 /**
@@ -23,7 +20,8 @@ type Item={key:string;file:File;preview:string|null;thumb:Blob|null;status:"prep
  */
 function TubeUploader({onUploaded}:{onUploaded:()=>void}){
  const id=useId();
- const [items,setItems]=useState<Item[]>([]),[takenOn,setTakenOn]=useState(()=>bangkokIsoDay()),[from,setFrom]=useState(""),[to,setTo]=useState(""),[caption,setCaption]=useState("");
+ const [items,setItems]=useState<Item[]>([]),[takenOn,setTakenOn]=useState(()=>bangkokIsoDay()),[caption,setCaption]=useState("");
+ const halos=useHalosRows();
  const [busy,setBusy]=useState(false),[summary,setSummary]=useState(""),[toast,setToast]=useState("");
  const patch=(key:string,p:Partial<Item>)=>setItems(list=>list.map(x=>x.key===key?{...x,...p}:x));
  const add=async(files:FileList|null)=>{
@@ -32,16 +30,14 @@ function TubeUploader({onUploaded}:{onUploaded:()=>void}){
   setItems(list=>[...list,...fresh]);
   for(const it of fresh){const t=await makeThumbnail(it.file);patch(it.key,{preview:t?.dataUrl??null,thumb:t?.blob??null,status:"ready"});}
  };
- // One tube: "ถึง" may stay empty and means the same number.
- const f=base(from),t=base(to)||f;
- const rangeError=!from.trim()?"":!HALOS.test(f)||!HALOS.test(t)?"เลข LN Halos มีรูปแบบ เช่น 26B261018001":t<f?"เลข LN Halos \"ถึง\" ต้องไม่น้อยกว่า \"ตั้งแต่\"":"";
- const ready=!!from.trim()&&!rangeError;
+ // Several numbers or ranges (Owner 2026-12-01); one tube: "ถึง" may stay empty and means the same number.
+ const ready=halos.filled&&halos.valid;
  const pending=items.filter(x=>["ready","error"].includes(x.status));
  const upload=async()=>{
   if(!ready||!takenOn||!pending.length)return;setBusy(true);setSummary("");let ok=0,failed=0,duplicate=0;
   for(const it of pending){
    patch(it.key,{status:"uploading",progress:0,message:""});
-   try{await uploadOne(it.file,it.thumb,{batchId:null,idempotencyKey:it.key,caption,sampleFrom:null,sampleTo:null,takenOn,lnHalosFrom:f,lnHalosTo:t},p=>patch(it.key,{progress:p}));
+   try{await uploadOne(it.file,it.thumb,{batchId:null,idempotencyKey:it.key,caption,sampleFrom:null,sampleTo:null,takenOn,lnHalosRanges:halos.spans},p=>patch(it.key,{progress:p}));
     ok++;patch(it.key,{status:"done",progress:1,message:"บันทึกแล้ว"});}
    catch(e){const dup=e instanceof LabFailure&&e.code==="DUPLICATE_IN_RUN";if(dup)duplicate++;else failed++;patch(it.key,{status:dup?"duplicate":"error",progress:0,message:dup?"ภาพนี้ (ไฟล์เดียวกันทุกไบต์) อัปโหลดไว้แล้ว — ไม่ได้บันทึกซ้ำ":failureText(e)});}
   }
@@ -63,9 +59,7 @@ function TubeUploader({onUploaded}:{onUploaded:()=>void}){
    <div className="photo-fields">
     <div className="field tube-range" role="group" aria-labelledby={id+"-range-label"}>
      <label id={id+"-range-label"} htmlFor={id+"-from"}>เลข LN Halos ของหลอดในภาพ <span className="required-mark">(จำเป็น)</span></label>
-     <div className="photo-range"><input id={id+"-from"} className="mono" aria-label="LN Halos ตั้งแต่" placeholder="ตั้งแต่ เช่น 26B261124001" value={from} onChange={e=>setFrom(e.target.value.trim().toUpperCase())} aria-invalid={!!rangeError} spellCheck={false} autoComplete="off"/><span>ถึง</span>
-      <input className="mono" aria-label="LN Halos ถึง" placeholder="ถึง (หลอดเดียวเว้นว่าง)" value={to} onChange={e=>setTo(e.target.value.trim().toUpperCase())} aria-invalid={!!rangeError} spellCheck={false} autoComplete="off"/></div>
-     {rangeError&&<p className="field-error" role="alert">{rangeError}</p>}
+     <HalosRangesField id={id+"-from"} state={halos} disabled={busy}/>
     </div>
     <div className="field"><label htmlFor={id+"-date"}>วันที่ถ่ายภาพ</label><ThaiDateInput id={id+"-date"} value={takenOn} onChange={setTakenOn} required/></div>
     <div className="field"><label htmlFor={id+"-caption"}>คำอธิบายภาพ</label><textarea id={id+"-caption"} maxLength={1000} value={caption} onChange={e=>setCaption(e.target.value)} placeholder="เช่น แร็คที่ 1 ก่อนวางลง Task"/></div>
@@ -79,7 +73,7 @@ function TubeUploader({onUploaded}:{onUploaded:()=>void}){
    </li>)}</ul>}
    <div className="action-bar row" aria-live="polite">
     <button type="button" className="button" disabled={busy||!pending.length||!ready||!takenOn||items.some(x=>x.status==="preparing")} onClick={()=>void upload()}>{busy?"กำลังอัปโหลด…":pending.length?`อัปโหลด ${pending.length} ภาพ`:"อัปโหลด"}</button>
-    {!from.trim()&&pending.length>0&&<p className="help">ระบุเลข LN Halos ก่อนอัปโหลด</p>}
+    {!halos.filled&&pending.length>0&&<p className="help">ระบุเลข LN Halos ก่อนอัปโหลด</p>}
     {summary&&<p className="notice" role="status">{summary}</p>}
     {toast&&<p className="photo-toast" role="status">{toast}</p>}
    </div>
@@ -88,12 +82,12 @@ function TubeUploader({onUploaded}:{onUploaded:()=>void}){
 }
 
 /** Grid of tube photos (each with its LN Halos range). Opens the shared viewer; a click on a photo never needs a Run. */
-export function TubePhotoGrid({photos,onChanged}:{photos:(PhotoView&{runLabel?:string|null})[];onChanged:(message:string)=>void}){
+export function TubePhotoGrid({photos,onChanged,note}:{photos:(PhotoView&{runLabel?:string|null})[];onChanged:(message:string)=>void;note?:(p:PhotoView&{runLabel?:string|null})=>string|null}){
  const [index,setIndex]=useState<number|null>(null);
  // A Run photo that also states a range opens on its Run page, where its sample order is edited; only photos without a Run use the viewer here.
  const loose=useMemo(()=>photos.filter(p=>!p.batchId),[photos]);
  return <>
-  <ul className="photo-grid">{photos.map(p=>{const halos=halosRangeText(p.lnHalosFrom,p.lnHalosTo),label=`เปิดภาพ ${p.caption||p.name}${halos?` (LN Halos ${halos})`:""}`;
+  <ul className="photo-grid">{photos.map(p=>{const halos=halosSpansText(p.lnHalosRanges),label=`เปิดภาพ ${p.caption||p.name}${halos?` (LN Halos ${halos})`:""}`;
    const thumb=<Thumb id={p.id} hasThumb={p.hasThumb} fallback={PHOTO_RENDERABLE.has(p.mediaType)?"แตะเพื่อเปิดภาพ":"HEIC — แตะเพื่อดาวน์โหลด"}/>;
    return <li key={p.id}><figure className={`photo-card${p.state==="Retracted"?" retracted":""}`}>
     {p.batchId?<Link className="photo-thumb" href={`/lab/photos/${p.batchId}`} aria-label={label}>{thumb}</Link>
@@ -101,6 +95,7 @@ export function TubePhotoGrid({photos,onChanged}:{photos:(PhotoView&{runLabel?:s
     <figcaption>
      {p.state==="Retracted"?<span className="photo-chip danger">ถอนออกแล้ว</span>:halos&&<span className="photo-chip mono">{halos}</span>}
      {p.runLabel&&<span className="photo-chip neutral">{p.runLabel}</span>}
+     {note?.(p)&&<span className="photo-chip covers">{note(p)}</span>}
      {p.caption&&<p className="photo-text">{p.caption}</p>}
      <p className="photo-meta">{displayBe(p.takenOn)} · {p.uploadedBy}</p>
     </figcaption></figure></li>;})}</ul>
