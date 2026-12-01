@@ -10,4 +10,4 @@ export function proxy(request:NextRequest){
 }
 // Upload APIs authenticate, check CSRF and bound their own streams. Exclude them from the proxy's
 // default 10 MB body clone, which otherwise truncates larger multipart payloads before the handler.
-export const config={matcher:["/((?!_next/static|_next/image|favicon.ico|api/p4/label-sheet/|api/run-photos/upload|api/migration/(?:preview|execute|pdf)(?:/|$)).*)"]};
+export const config={matcher:["/((?!_next/static|_next/image|favicon.ico|api/p4/label-sheet/|api/run-photos/upload|api/stock/photos/upload|api/migration/(?:preview|execute|pdf)(?:/|$)).*)"]};

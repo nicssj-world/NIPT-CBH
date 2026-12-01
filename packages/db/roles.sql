@@ -266,3 +266,14 @@ GRANT SELECT ON business_holiday,holiday_sync_state TO report_ro;
 GRANT SELECT,INSERT ON confirm_result_revision TO app_rw;
 GRANT USAGE ON SEQUENCE confirm_result_revision_sequence_seq TO app_rw;
 GRANT SELECT ON confirm_result_revision TO report_ro;
+-- ระบบ Stock น้ำยา (migration 236): master data edited by the web role; lots and the append-only ledger only through the stock_* functions.
+GRANT SELECT,INSERT,UPDATE,DELETE ON stock_category,stock_location,stock_item,stock_item_location,stock_vendor,stock_item_vendor TO app_rw;
+GRANT USAGE ON SEQUENCE stock_vendor_code_seq TO app_rw;
+GRANT SELECT ON stock_lot,stock_transaction,stock_movement_line,stock_lot_location_balance TO app_rw;
+GRANT SELECT,INSERT ON stock_audit_log TO app_rw;
+GRANT USAGE ON SEQUENCE stock_audit_log_id_seq TO app_rw;
+GRANT EXECUTE ON FUNCTION stock_receive(uuid,text,date,numeric,uuid,text,text,uuid),stock_issue(uuid,uuid,numeric,text,text,text,text,boolean,uuid),stock_move(uuid,uuid,uuid,numeric,text,text,uuid),stock_adjust(uuid,uuid,numeric,text,text,uuid),stock_reverse(uuid,text,uuid),stock_update_lot(uuid,text,date,text,uuid) TO app_rw;
+GRANT SELECT ON stock_category,stock_location,stock_item,stock_item_location,stock_vendor,stock_item_vendor,stock_lot,stock_transaction,stock_movement_line,stock_lot_location_balance,stock_audit_log TO report_ro;
+-- รูปน้ำยา / รูปตำแหน่ง (migration 237).
+GRANT SELECT,INSERT,UPDATE ON stock_photo TO app_rw;
+GRANT SELECT ON stock_photo TO report_ro;

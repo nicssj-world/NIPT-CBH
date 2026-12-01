@@ -85,6 +85,10 @@ const rows = {
   // the auditor read the list and the concordance figures (case visibility still follows case.read).
   "confirm.read": "RRYYR--R-",
   "confirm.write": "--YY-----",
+  // ระบบ Stock น้ำยา (Owner 2026-12-01, port of Stock-BM): LAB_STAFF does everything, including adjust, reverse, lot correction
+  // and master data (BM leaves those to its Admin); the auditor reads.
+  "stock.read": "--YY---R-",
+  "stock.write": "--YY-----",
   "his.retry": "--YY-Y-R-",
   "his.reconcile": "--YY--YR-",
   "integration.configure": "-----YYR-",
