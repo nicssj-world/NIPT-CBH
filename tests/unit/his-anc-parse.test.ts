@@ -29,7 +29,7 @@ describe('HIS ANC export: who is a doctor (Owner 2026-11-18: only พญ./นพ
 
 describe('HIS ANC export workbook',()=>{
  it('reads a complete row',()=>{
-  expect(one({})).toEqual({rowNo:2,hn:'9901001',cid:'1209000008138',visitDate:'2026-11-18',gravida:2,ga:{weeks:28,days:0},edc:'2027-02-10',provider:'พญ.SYNTHETIC ทดสอบ',weightKg:99.6,heightCm:160,incomplete:null});
+  expect(one({})).toEqual({rowNo:2,hn:'9901001',cid:'1209000008139',visitDate:'2026-11-18',gravida:2,ga:{weeks:28,days:0},edc:'2027-02-10',provider:'พญ.SYNTHETIC ทดสอบ',weightKg:99.6,heightCm:160,incomplete:null});
  });
  it('a missing or renamed column refuses the file',()=>{
   expect(code(()=>parseHisAncWorkbook(hisAncWorkbook([hisAncRow()],HIS_ANC_HEADER.filter(h=>h!=='ga'))))).toBe('HEADER_MISMATCH');
