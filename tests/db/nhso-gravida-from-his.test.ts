@@ -18,7 +18,7 @@ import {hisAncWorkbook,hisAncRow} from '../helpers/his-anc-workbook';
 
 // Owner 2026-11-23: 42 released paper cases on ลงผลสปสช. had no ครรภ์ที่ although the HIS ANC export had it; the import skips checked cases.
 type F=Awaited<ReturnType<typeof task3Fixture>>;
-const CID=['1101700203451','1101700203462','1101700203473','1101700203484'];
+const CID=['1101700203451','1101700203462','1101700203473','1101700203485'];
 const fixture=()=>task3Fixture([
  {ln:'9900099611',hn:'9900099961',pregnancy:'Singleton',sheet:1},
  {ln:'9900099612',hn:'9900099962',pregnancy:'Singleton',sheet:2},

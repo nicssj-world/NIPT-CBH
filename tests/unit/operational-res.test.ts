@@ -31,7 +31,7 @@ it('rejects structural characters in the configurable constants',()=>{
  for(const patch of [{processingId:'a|b'},{patientClass:'a\b'},{p27:'a~b'},{p34:'a&b'},{orderStatus:'a\nb'},{resultStatus:'a\rb'},{dobFormat:'DD/MM/YYYY'}])expect(()=>serializeOperationalRes(input,{...profile,...patch} as never)).toThrow();
 });
 
-it('reproduces the structure of the HIS example .res (2630170072119.res) line by line with fictional identifiers',()=>{
+it('reproduces the structure of the HIS example .res (<LN>.res) line by line with fictional identifiers',()=>{
  const {input}=base();
  const hisProfile={...syntheticProfile,syntheticOnly:false as const,version:'HIS-RES-1',receiver:'host',wardName:'ฝากครรภ์',style:'fixed' as const,dobFormat:'YYYY-MM-DD' as const,processingId:'P',patientClass:'R',p27:'^O',p34:'^99',orderStatus:'F',resultStatus:'F'};
  const ln='2699000001',hn='1000001',ts='20261105113916',spec='20261028101716',cfs='ดูรายงานผลในโปรแกรม CFS';

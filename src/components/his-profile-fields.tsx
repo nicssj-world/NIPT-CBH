@@ -8,7 +8,7 @@ const SEGMENTS:readonly {title:string;fields:readonly Spec[]}[]=[
  {title:"R — Result",fields:[['resultFlag','รหัสสถานะผล — R[6]','ค่าเดิม = A'],['resultStatus','R[8]','ค่าเดิม = F'],['accessionSuffix','HL7 ACCESSION SUFFIX — R[11]','ต่อท้าย LN ค่าจริง = 118'],['cfsText','ข้อความอ้างอิง CFS — R[3]','ใช้เมื่อรูปแบบข้อความผลเป็น fixed หรือเป็นส่วนท้ายของข้อความ']]},
 ];
 const REQUIRED=new Set(['sender','receiver','testCode','specimenCode','o18','accessionSuffix','wardId','wardName','resultFlag','cfsText']);
-/** Values observed in the HIS example .res file (2630170072119.res). */
+/** Values observed in the HIS example .res file (<LN>.res). */
 const HIS_DEFAULTS={syntheticOnly:false,version:'HIS-RES-1',style:'full',maxResultCodeUnits:4096,pdfTemplate:'N_HN__LN',sender:'CIT5K',receiver:'host',processingId:'P',patientClass:'R',wardId:'301',wardName:'ฝากครรภ์',p27:'^O',p34:'^99',testCode:'70096',specimenCode:'2',o18:'7',orderStatus:'F',resultFlag:'A',resultStatus:'F',accessionSuffix:'118',cfsText:'ดูรายงานผลในโปรแกรม CFS',dobFormat:'YYYY-MM-DD'};
 function ResPreview({profile,resultStyle,operatorHisId,sample}:{profile:Record<string,unknown>;resultStyle?:string;operatorHisId?:string|null;sample?:boolean}){
  const [state,setState]=useState<{text?:string;filename?:string;okName?:string;error?:string}>({});
