@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest';
 import {randomUUID} from 'node:crypto';
-import {mkdtempSync,readFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {task3Fixture} from '../helpers/task3';
@@ -17,6 +17,8 @@ import {runNhsoGravida,main,type Deps} from '../../tools/migration/nhso-gravida-
 import {hisAncWorkbook,hisAncRow} from '../helpers/his-anc-workbook';
 
 // Owner 2026-11-23: 42 released paper cases on ลงผลสปสช. had no ครรภ์ที่ although the HIS ANC export had it; the import skips checked cases.
+// The fixture reads the owner master workbook from .local (not in Git). A clean build worktree, as the deploy gate uses, does not have it: skip with a visible reason instead of failing the gate (same convention as the other skipIf tests; 2026-12-02).
+const hasMaster=existsSync(path.resolve('.local/lab-owner-evidence/lab-combined-master.xlsx'));
 type F=Awaited<ReturnType<typeof task3Fixture>>;
 const CID=['1101700203451','1101700203462','1101700203473','1101700203485'];
 const fixture=()=>task3Fixture([
@@ -47,7 +49,7 @@ async function release(f:F,i:number){
 }
 const gravidaOf=async(f:F,releaseId:string)=>(await f.run(t=>nhsoDetail(t,f.store,f.admin,releaseId))).patient.gravida;
 
-it('fills ครรภ์ที่ from the HIS export only for waiting cases that have none; dry run leaves nothing; a second run finds nothing to do',async()=>{
+it.skipIf(!hasMaster)('fills ครรภ์ที่ from the HIS export only for waiting cases that have none; dry run leaves nothing; a second run finds nothing to do',async()=>{
  const f=await fixture();try{
   for(const i of [0,1,2,3])await petIdentity(f,i);
   await request(f,0,null);await request(f,1,null);await request(f,2,4);await request(f,3,null);
@@ -79,7 +81,7 @@ it('fills ครรภ์ที่ from the HIS export only for waiting cases th
  }finally{await f.close();}
 },600000);
 
-it('CLI: a file is required; --apply needs a report folder and a verified backup before any SQL; the report has LN, never HN or CID',async()=>{
+it.skipIf(!hasMaster)('CLI: a file is required; --apply needs a report folder and a verified backup before any SQL; the report has LN, never HN or CID',async()=>{
  const f=await fixture();try{
   await petIdentity(f,0);await request(f,0,null);await release(f,0);
   const file=hisAncWorkbook([hisAncRow({cid:CID[0],hn:f.cases[0].hn,gravida:'2'})]);
