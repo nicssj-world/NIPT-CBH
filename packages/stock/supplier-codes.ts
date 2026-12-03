@@ -4,6 +4,7 @@ import {LabError,assertSession,audit,need,uuid,type Staff} from '../lab/core';
 import {readXlsx,XlsxError} from '../readygen/xlsx';
 import {writeArchive,xmlEscape} from '../workbook/archive';
 import {excelSerialToIso} from '../historical/table';
+import {parsePackingListSheets} from './packing-list';
 import {SUPPLIER_BILL_HEADERS,SUPPLIER_BILL_MAX_BYTES,SUPPLIER_BILL_MAX_ROWS,groupSupplierBillLots,normalizeSupplierCode,parseSupplierBillTable,
  type SupplierBillImport,type SupplierCodeAlias} from './supplier-bill';
 
@@ -48,6 +49,12 @@ export function readSupplierBillTable(bytes:Buffer):unknown[][]{
   }));
  }
  return table;
+}
+
+/** null when the workbook is not a Packing List (or cannot be read: the Bill reader then reports it in its own words). */
+function readPackingList(bytes:Buffer){
+ let sheets;try{sheets=readXlsx(bytes,{maxRows:SUPPLIER_BILL_MAX_ROWS+1});}catch{return null;}
+ return parsePackingListSheets(sheets);
 }
 
 const excelDate=(iso:string)=>(Date.parse(iso+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000;
@@ -106,7 +113,8 @@ export async function importSupplierBill(db:Queryable,user:Staff,input:{vendorId
  await writer(db,user);
  if(!uuid.safeParse(input.vendorId).success)throw billError('กรุณาเลือก Vendor ก่อน Import');
  if(!input.fileName.toLowerCase().endsWith('.xlsx')||input.bytes.length===0||input.bytes.length>SUPPLIER_BILL_MAX_BYTES)throw billError('กรุณาเลือกไฟล์ Excel (.xlsx) ขนาดไม่เกิน 2 MB');
- const parsed=parseSupplierBillTable(readSupplierBillTable(input.bytes));
+ // A Packing List (Owner 2026-12-03) becomes the same bill; any other workbook is read as the Bill format.
+ const parsed=readPackingList(input.bytes)??parseSupplierBillTable(readSupplierBillTable(input.bytes));
  if(!parsed.ok)throw billError(parsed.message);
  if(!(await db.query('SELECT 1 FROM stock_vendor WHERE id=$1 AND is_active',[input.vendorId])).rows.length)throw billError('ไม่พบ Vendor ที่ใช้งานอยู่',404);
  const items=(await db.query<Row>('SELECT id,item_code,catalog_no FROM stock_item WHERE is_active')).rows.map(r=>({id:s(r.id),itemCode:s(r.item_code),catalogNo:ns(r.catalog_no)}));
