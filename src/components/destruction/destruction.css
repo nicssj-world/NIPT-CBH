@@ -1,0 +1,8 @@
+/* บันทึกการทำลาย (Owner 2026-12-03). Built on the shared console parts; no inline styles (CSP). */
+.destruction{display:grid;gap:var(--space-4)}
+.destruction-head{display:flex;flex-wrap:wrap;gap:var(--space-3);justify-content:space-between;align-items:center}
+.destruction-search{max-width:36ch}
+.destruction-numbers{overflow-wrap:anywhere}
+.destruction tr.is-cancelled .destruction-numbers{text-decoration:line-through}
+.destruction-pager{justify-content:center;align-items:center}
+.destruction-form{display:grid;gap:var(--space-3)}

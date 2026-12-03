@@ -89,6 +89,9 @@ const rows = {
   // and master data (BM leaves those to its Admin); the auditor reads.
   "stock.read": "--YY---R-",
   "stock.write": "--YY-----",
+  // บันทึกการทำลาย (Owner 2026-12-03): LAB_STAFF records and cancels destroyed primary tubes; the auditor reads.
+  "destruction.read": "--YY---R-",
+  "destruction.write": "--YY-----",
   "his.retry": "--YY-Y-R-",
   "his.reconcile": "--YY--YR-",
   "integration.configure": "-----YYR-",

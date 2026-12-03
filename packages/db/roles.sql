@@ -266,6 +266,10 @@ GRANT SELECT ON business_holiday,holiday_sync_state TO report_ro;
 GRANT SELECT,INSERT ON confirm_result_revision TO app_rw;
 GRANT USAGE ON SEQUENCE confirm_result_revision_sequence_seq TO app_rw;
 GRANT SELECT ON confirm_result_revision TO report_ro;
+-- บันทึกการทำลาย (migration 243): the register is added to; a record is only ever cancelled.
+GRANT SELECT,INSERT ON sample_destruction TO app_rw;
+GRANT UPDATE(cancelled_by,cancelled_at,cancel_reason) ON sample_destruction TO app_rw;
+GRANT SELECT ON sample_destruction TO report_ro;
 -- ระบบ Stock น้ำยา (migration 236): master data edited by the web role; lots and the append-only ledger only through the stock_* functions.
 GRANT SELECT,INSERT,UPDATE,DELETE ON stock_category,stock_location,stock_item,stock_item_location,stock_vendor,stock_item_vendor TO app_rw;
 GRANT USAGE ON SEQUENCE stock_vendor_code_seq TO app_rw;

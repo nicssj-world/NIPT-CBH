@@ -29,16 +29,18 @@ export function useHalosRows(initial:readonly HalosSpan[]=[]){
  return {rows,setRows,errors,spans,filled:spans.length>0,valid:errors.every(e=>!e),reset:()=>setRows([row()])};
 }
 
-export function HalosRangesField({id,state,disabled}:{id:string;state:ReturnType<typeof useHalosRows>;disabled?:boolean}){
+/** `choices` turns both inputs into a combo: pick from the <datalist> of that id, or keep typing; `onType` lets the owner refresh the list. */
+export function HalosRangesField({id,state,disabled,choices}:{id:string;state:ReturnType<typeof useHalosRows>;disabled?:boolean;choices?:{listId:string;onType:(text:string)=>void}}){
  const {rows,setRows,errors}=state;
- const set=(key:string,patch:Partial<Row>)=>setRows(list=>list.map(r=>r.key===key?{...r,...patch}:r));
+ const set=(key:string,patch:Partial<Row>)=>{setRows(list=>list.map(r=>r.key===key?{...r,...patch}:r));choices?.onType(patch.from??patch.to??"");};
+ const combo=(value:string)=>choices?{list:choices.listId,onFocus:()=>choices.onType(value)}:{};
  return <div className="halos-rows">
   {rows.map((r,i)=><div key={r.key}>
    <div className="photo-range halos-row">
-    <input id={i===0?id:undefined} className="mono" aria-label={`LN Halos ตั้งแต่ แถวที่ ${i+1}`} placeholder="ตั้งแต่ เช่น 26B261124001" value={r.from} disabled={disabled}
+    <input id={i===0?id:undefined} {...combo(r.from)} className="mono" aria-label={`LN Halos ตั้งแต่ แถวที่ ${i+1}`} placeholder="ตั้งแต่ เช่น 26B261124001" value={r.from} disabled={disabled}
      onChange={e=>set(r.key,{from:e.target.value.trim().toUpperCase()})} aria-invalid={!!errors[i]} spellCheck={false} autoComplete="off"/>
     <span>ถึง</span>
-    <input className="mono" aria-label={`LN Halos ถึง แถวที่ ${i+1}`} placeholder="ถึง (หลอดเดียวเว้นว่าง)" value={r.to} disabled={disabled}
+    <input {...combo(r.to)} className="mono" aria-label={`LN Halos ถึง แถวที่ ${i+1}`} placeholder="ถึง (หลอดเดียวเว้นว่าง)" value={r.to} disabled={disabled}
      onChange={e=>set(r.key,{to:e.target.value.trim().toUpperCase()})} aria-invalid={!!errors[i]} spellCheck={false} autoComplete="off"/>
     {rows.length>1?<button type="button" className="button secondary small" disabled={disabled} onClick={()=>setRows(list=>list.filter(x=>x.key!==r.key))} aria-label={`ลบแถวที่ ${i+1}`}>✕</button>:<span aria-hidden="true"/>}
    </div>
