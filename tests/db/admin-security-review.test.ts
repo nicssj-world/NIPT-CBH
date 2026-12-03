@@ -37,6 +37,6 @@ it('future sensitive assignments cannot be reset to maker-known credentials',asy
 it('persists current-password failed attempts and enforces five-attempt lockout without storing guesses',async()=>{
  const staff=await addUser(db,'LAB_STAFF','synthetic.lockout');const login=await tx(()=>authenticate(db,'synthetic.lockout',TEST_PASSWORD));const user=await readSession(db,login!.token);
  for(let i=0;i<5;i++)expect(await tx(()=>changePassword(db,user!,'Wrong-current-password','New-t-1234'))).toBe(false);
- expect((await db.query<{failed_count:number;locked_until:Date}>('SELECT failed_count,locked_until FROM app_user WHERE id=$1',[staff.id])).rows[0].failed_count).toBe(5);
+ expect((await db.query('SELECT failed_count,version FROM app_user WHERE id=$1',[staff.id])).rows).toEqual([{failed_count:5,version:2}]);
  expect(await tx(()=>changePassword(db,user!,TEST_PASSWORD,'New-t-1234'))).toBe(false);expect(await readSession(db,login!.token)).toBeNull();
 });

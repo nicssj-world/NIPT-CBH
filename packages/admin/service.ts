@@ -5,7 +5,7 @@ import {authorize,requirePermission,ROLES,type Principal,type Role} from '../sec
 export function canReadAdministration(user:Principal){return authorize(user,'user.manage',{},'read')||authorize(user,'user.manage',{},'approve');}
 export function requireAdministrationRead(user:Principal){if(!canReadAdministration(user))throw Error('FORBIDDEN');}
 import {hashPassword,verifyPassword} from '../security/password';
-import {token,LOCKOUT_MS} from '../security/session';
+import {token,LOCKOUT_ATTEMPTS,LOCKOUT_MS} from '../security/session';
 export const SENSITIVE_ROLES:readonly Role[]=['APP_ADMIN','CLINICAL_APPROVER','LAB_CERTIFIER','IT_OPERATOR','HISTORICAL_VERIFIER'];
 export type Actor=Principal&{sessionId?:string};
 
@@ -162,7 +162,10 @@ export async function changePassword(db:Queryable,user:Actor,current:string,next
  await assertLiveSession(db,user);
  await lockUserSessions(db,user.id); // Busy signing sessions reject before password verification; no lock-order deadlock.
  if(!await verifyPassword(u.password_hash,current)){
-  const count=u.locked_until?1:u.failed_count+1;await db.query('UPDATE app_user SET failed_count=$2,locked_until=$3 WHERE id=$1',[user.id,count,count>=5?new Date(Date.now()+LOCKOUT_MS):null]);if(count>=5)await revokeUserSessions(db,user.id);
+  const count=u.locked_until?1:u.failed_count+1, locked=count>=LOCKOUT_ATTEMPTS;
+  // Match the account-wide browser revocation for Report Center authorizations.
+  await db.query('UPDATE app_user SET failed_count=$2,locked_until=$3,version=version+CASE WHEN $4::boolean THEN 1 ELSE 0 END WHERE id=$1',[user.id,count,locked?new Date(Date.now()+LOCKOUT_MS):null,locked]);
+  if(locked)await revokeUserSessions(db,user.id);
   await appendAudit(db,{actorId:user.id,action:'USER_PASSWORD_CHANGE_DENIED',resourceType:'USER',resourceId:user.id,details:{outcome:'DENIED'}});return false; // caller commits counters before returning generic error.
  }
  if(current===next)throw Error('NEW_PASSWORD_REQUIRED');
