@@ -156,4 +156,3 @@ test('private TLS front, Next routes and native PostgreSQL on reserved synthetic
     assert.equal((await verify('synthetic.approver')).status, 200);
   });
 });
-
