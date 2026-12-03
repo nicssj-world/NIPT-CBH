@@ -6,6 +6,23 @@ Owner อนุมัติให้พัฒนา API บน Branch/PR แย�
 
 ## Proposed technical contract
 
+### รอบ security fixes (3 ธันวาคม 2026)
+
+Feature rebase บน main `547d48f2ee288a07186376c459bc9771caa8cfc9` แล้ว; `78b7b613a83a` เป็น replay ของ API ก่อน fixes ข้อความ verification เดิมท้ายเอกสารเก็บเป็นประวัติ ไม่ใช่สถานะล่าสุด
+
+- เปิดได้เมื่อ host-private config มี key/instance เดิมร่วมกับ `NIPT_REPORT_CENTER_PROXY_KEY` (random32-byte base64url แยกจาก client bearer) Native TLS front ลบ header ที่ client ส่งมาและใส่ private hop หลังรับ TLS ส่วน Next backend ตรวจทั้ง hop และ scoped bearer Client Report Center ไม่ได้รับ private hop key ไม่ควรเข้าถึง direct backend และต้องใช้ trusted HTTPS front เสมอ
+- Supervisor ต้องส่ง private hop key ให้ web และ proxy ของ instance เดียวกันผ่าน host-private environment; default ไม่มีค่าเป็น disabled ไม่ใช้การตั้ง header HTTPS จากภายนอกเป็นหลักฐานเพียงอย่างเดียว
+- จำกัด verify admission 2 งานต่อ web process ก่อนขอ DB connection ไม่มี verifier wait queue เกินกว่านี้คืน429 Healthy successful sign-ins ไม่แตะ throttle row; known failed accounts ใช้ bounded bucket รายบัญชี unknown names ใช้ shared bucket; credential helper เดิมยังตรวจ account lock/version
+- Focused auth/admin/security/upgrade รวม PASS34/FAIL0 root รันซ้ำจริง; dev:verify ผ่าน Node/deps/type/ESLint/direct tests/deployment contracts; migration rehearsal SKIPPED ไม่มี migration; buildผ่าน Auditหลัง transitive-only lockfile security fixes known advisories0 direct manifest versions เดิม
+- Independent re-review ไม่พบ Critical/Important ใน code fixes คง minor เรื่อง generation เป็น HMAC จาก bearer ที่ consumer รู้ จึงต้อง live verify ก่อนสร้าง session status ไม่ใช่ login proof และต้องทดสอบ elapsed-time budgets เพิ่มเมื่อผูก consumer
+- Actual native private PostgreSQL + trusted TLS front + direct backend denial + browser auth ขณะ verifier รอ account locks เคยผ่าน4/0; root rerunพร้อม LAB Ops พบ timeout (1PASS/3FAIL) จึงยังไม่ปิด final verification gate อยู่ระหว่าง controlled rerun ไม่ขยาย timeout เพื่อให้ผ่าน Evidence เก็บแยกใน parent LAB runtime `m9a-root-native-retry.txt` และ `m9a-review-native-repro.txt`
+
+Actual LAN/real credentials/full consumer session/Hospital UAT NOT RUN ไม่มีการ Merge/Deploy NIPT การสร้าง draft PR ไม่ใช่ approval ให้ใช้งานจริง
+
+Controlled root native rerun หลัง LAB Ops จบ PASS4/FAIL0 exit0 (`m9a-root-native-controlled.txt`) และ reviewer rerunอีกสองรอบผ่าน4/0 มีการแก้เฉพาะ test cleanup เพื่อไม่กลบ primary failure ไม่ขยาย timeout ผล timeout รอบแรกยังคงเป็น unexplained timing issue ต้องตรวจซ้ำใน representative load; ไม่อ้างว่าได้แก้ product root cause แล้ว
+
+Root final `dev:verify -- --base main` exit0: typecheck/ESLint18files/dependency consistency PASS; selected35targets รันจริง31 test filesผ่านและ1file skipped, assertions103PASS/2SKIPPED/0FAIL; deployment contracts14files PASS; migration rehearsal SKIPPED (ไม่มี migration) เก็บ `m9a-root-final-verify.txt` และ `.local/dev/runs/verify-20261203T142035Z/verify.json` Auditซ้ำ0ที่ `m9a-root-final-audit.json` License inventory ของ transitive packages ที่เปลี่ยนเป็น MIT/BlueOak-1.0.0 (`m9a-license-check.txt`) ไม่มี runtime/service เพิ่ม ไม่ถือ skipped เป็น PASS
+
 ทุก route เป็น POST JSON ใต้ `/api/integrations/report-center/v1/` ต้องมี HTTPS, Authorization Bearer ที่จำกัดสิทธิ์สำหรับ client นี้ ไม่รับ Origin หรือ Cookie และตอบ no-store ไม่มี browser session/cookie/CORS
 
 | Route | Input | Success |

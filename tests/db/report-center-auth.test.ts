@@ -10,6 +10,7 @@ import { addUser, testDatabase, TEST_PASSWORD } from '../helpers/database';
 
 let db: PGlite;
 let connectionUnavailable = false;
+const hop = randomBytes(32).toString('base64url');
 const key = randomBytes(32).toString('base64url');
 const instance = randomUUID();
 const path = '/api/integrations/report-center/v1';
@@ -45,7 +46,7 @@ async function call(operation: 'lookup' | 'verify' | 'status', input: object | s
   expect(load, `POST ${path}/${operation} route`).toBeDefined();
   const response = await (await load()).POST(new NextRequest(`${scheme}://localhost${path}/${operation}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, ...headers },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, 'x-nipt-report-center-hop': hop, ...headers },
     body: typeof input === 'string' ? input : JSON.stringify(input),
   }));
   expect(response.headers.get('cache-control')).toBe('no-store');
@@ -70,6 +71,7 @@ afterAll(async () => { await db?.close(); });
 beforeEach(async () => {
   vi.stubEnv('NIPT_MODE', 'synthetic');
   vi.stubEnv('APP_ORIGIN', 'https://localhost');
+  vi.stubEnv('NIPT_REPORT_CENTER_PROXY_KEY', hop);
   vi.stubEnv('NIPT_REPORT_CENTER_AUTH_KEY', key);
   vi.stubEnv('NIPT_REPORT_CENTER_AUTH_INSTANCE', instance);
   await db.query('DELETE FROM login_throttle');
@@ -87,6 +89,12 @@ it('requires scoped machine authorization and HTTPS without invoking the databas
   }
   expect(await call('lookup', input, { 'x-forwarded-proto': 'https' }, 'http')).toEqual({ status: 401, body: { error: 'UNAUTHORIZED_CLIENT' } });
   expect(await call('lookup', input)).toEqual({ status: 503, body: { error: 'AUTH_SERVICE_UNAVAILABLE' } });
+  expect(await call('lookup', input, { 'x-nipt-report-center-hop': '' })).toEqual({ status: 401, body: { error: 'UNAUTHORIZED_CLIENT' } });
+  for (const invalid of ['', key]) {
+    vi.stubEnv('NIPT_REPORT_CENTER_PROXY_KEY', invalid);
+    expect((await call('lookup', input)).status).toBe(503);
+  }
+  vi.stubEnv('NIPT_REPORT_CENTER_PROXY_KEY', hop);
   for (const name of ['NIPT_REPORT_CENTER_AUTH_KEY', 'NIPT_REPORT_CENTER_AUTH_INSTANCE']) {
     vi.stubEnv(name, '');
     expect(await call('lookup', input)).toEqual({ status: 503, body: { error: 'AUTH_SERVICE_UNAVAILABLE' } });
@@ -144,13 +152,21 @@ it('commits failed password attempts and denies unknown, locked, disabled or rot
   expect(await call('verify', { username: 'synthetic.shared-lock', password: TEST_PASSWORD })).toEqual(denied);
 });
 
-it('throttles credential checks across usernames using the scoped client identity', async () => {
-  const user = await addUser(db, 'LAB_STAFF', 'synthetic.throttle');
+it('limits unknown-name work without charging a registered account', async () => {
+  await addUser(db, 'LAB_STAFF', 'synthetic.throttle');
   for (let attempt = 0; attempt < 20; attempt++) {
     expect((await call('verify', { username: `synthetic.missing.${attempt}`, password: TEST_PASSWORD })).status).toBe(401);
   }
-  expect(await call('verify', { username: 'synthetic.throttle', password: TEST_PASSWORD }, { 'x-real-ip': 'synthetic-address' })).toEqual({ status: 429, body: { error: 'RATE_LIMITED' } });
-  expect((await db.query('SELECT last_login_at FROM app_user WHERE id=$1', [user.id])).rows).toEqual([{ last_login_at: null }]);
+  expect((await call('verify', { username: 'synthetic.missing.next', password: TEST_PASSWORD })).status).toBe(429);
+  await verify('synthetic.throttle');
+});
+
+it('allows successful shift logins across the original twenty-request window', async () => {
+  for (let i = 0; i < 21; i++) {
+    const username = `synthetic.shift.${i}`;
+    await addUser(db, 'LAB_STAFF', username);
+    await verify(username);
+  }
 });
 
 it('invalidates old generations after password change, disable/re-enable and provider instance rotation', async () => {
