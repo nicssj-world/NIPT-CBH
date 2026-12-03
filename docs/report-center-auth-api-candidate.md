@@ -6,6 +6,20 @@ Owner อนุมัติให้พัฒนา API บน Branch/PR แย�
 
 ## Proposed technical contract
 
+### Source synchronization to main 56880fb (3 December 2026)
+
+Local feature branch rebased from `16c3773a9985ef913ea350b114a55405fa6b7ffc` onto `56880fbf71ae4bc2970a6e925d8d1d92267b8ff4`. The three feature commits replayed without conflicts; `git range-diff` reports identical patches. Main's migration 243, destruction permissions/roles/routes, stock box-label proxy exclusion and printed-task changes are preserved without feature edits. This is a feature-branch synchronization only, not a merge into main or deployment. Business scope is unchanged: an optional, default-disabled identity API provider; the consumer/session/grant controls remain separate incomplete work.
+
+Post-sync validation (3 December, affected browser prerequisite closed 4 December 2026):
+
+- Initial focused 12-file auth/admin/security/permissions/destruction/printed-task/box-label run: **975 PASS / 1 SKIPPED / 1 FAIL**. The missing pinned Playwright headless browser binary prevented the browser-fit assertion from running. Original evidence remains `m9a-source-sync-focused.txt` in parent LAB ignored runtime.
+- Downloaded only the pinned development browser and required CLI assets into this clone's ignored `.local/dev/playwright` using the installed official Playwright CLI. Version verified as Chromium 156.0.8078.4 / headless revision 1248. With `PLAYWRIGHT_BROWSERS_PATH` set to the absolute clone `.local/dev/playwright`, reran only `npm run dev:test -- tests/unit/stock-box-label.test.ts`: **8 PASS / 0 FAIL**, exit 0. Evidence: `m9a-source-sync-browser.txt`, `m9a-source-sync-box-label.txt`. Initial failure is retained; the skipped assertion is not a PASS.
+- `npm run dev:verify -- --base origin/main`: exit 0, RESULT PASS for Node/dependency consistency, TypeScript, ESLint 11 files, two direct test files and 14 deployment contract files. Migration rehearsal explicitly SKIPPED because the feature diff contains no migration. Evidence: `m9a-source-sync-verify.txt`; clone `.local/dev/runs/verify-20261203T143011Z/verify.json`.
+- `npm run build`: exit 0 with eight existing dynamic-filesystem tracing warnings and the nested-checkout root warning. `npm audit --json`: exit 0, zero advisories at every severity. Evidence: `m9a-source-sync-build.txt`, `m9a-source-sync-audit.json`.
+- Verified the private PostgreSQL data-directory/port ownership before queries, then applied new main's migration 243 with idempotent `dev:setup -- --skip-seed`, without reset/reseed. Fresh native actual PostgreSQL + Next + trusted TLS front/certificate rejection/direct-backend denial/browser login during two verifier account-lock waits: **4 PASS / 0 FAIL**, exit 0, after build and focused verification ended. Evidence: `m9a-source-sync-setup.txt`, `m9a-source-sync-native.txt`.
+
+These checks are scoped development verification. Full NIPT UI/signing regression, real LAN/certificate rollout, consumer/provider session integration and Hospital UAT remain NOT RUN. Earlier validation sections remain historical evidence for their stated revisions. No push, main merge, product installer/update package or deployment was performed by this synchronization task.
+
 ### รอบ security fixes (3 ธันวาคม 2026)
 
 Feature rebase บน main `547d48f2ee288a07186376c459bc9771caa8cfc9` แล้ว; `78b7b613a83a` เป็น replay ของ API ก่อน fixes ข้อความ verification เดิมท้ายเอกสารเก็บเป็นประวัติ ไม่ใช่สถานะล่าสุด
