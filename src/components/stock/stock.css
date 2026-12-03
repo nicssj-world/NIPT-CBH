@@ -277,3 +277,8 @@
 .stock-struck{text-decoration:line-through}
 .stock-warn-text{color:#8f5f1d;font-size:.86rem;font-weight:600}
 .stock-danger-text{color:#a83541;font-size:.86rem;font-weight:600}
+/* ฉลากกล่อง dialog (Owner 2026-12-03). */
+.stock-box-label{display:grid;gap:12px}
+.stock-box-label iframe{width:100%;height:260px;border:1px solid var(--color-line);border-radius:8px;background:#fff}
+.stock-box-label-footer{justify-content:space-between;align-items:center}
+.stock-box-label-footer .button{display:inline-flex;align-items:center;gap:8px}

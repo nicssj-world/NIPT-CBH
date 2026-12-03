@@ -5,6 +5,7 @@ import {displayBe,displayBeDateTime} from "../../../packages/domain/thai-date";
 import {ThaiDateInput} from "../shared/thai-date-input";
 import {stockApi,stockPhotoUrl,errorText} from "./stock-api";
 import {StockPhotoGallery} from "./stock-photos";
+import {BoxLabelDialog} from "./box-label-dialog";
 import {ExpiryBadge,MovementBadge,ItemStatus,Metric} from "./stock-badges";
 
 // Port of Stock-BM components/inventory-view.tsx (labels kept). Lot QR / label printing come with the QR round (S3).
@@ -17,7 +18,7 @@ export function InventoryView({data,canWrite,reload,go,defaultLocationId}:{data:
  const [q,setQ]=useState(""),[status,setStatus]=useState("all"),[page,setPage]=useState(1);
  const [locationFilter,setLocationFilter]=useState(defaultLocationId&&data.locations.some(l=>l.id===defaultLocationId)?defaultLocationId:"all");
  const [vendorFilter,setVendorFilter]=useState("all");
- const [notice,setNotice]=useState<Notice>(null);
+ const [notice,setNotice]=useState<Notice>(null),[boxLabels,setBoxLabels]=useState(false);
  const [editLot,setEditLot]=useState<{item:StockItem;lot:StockLot}|null>(null),[discardLot,setDiscardLot]=useState<{item:StockItem;lot:StockLot}|null>(null);
 
  const visibleItems=useMemo(()=>{const term=q.trim().toLowerCase();return data.items.filter(item=>{
@@ -43,8 +44,9 @@ export function InventoryView({data,canWrite,reload,go,defaultLocationId}:{data:
  return <div className="stock-view">
   <header className="stock-head">
    <div><p className="stock-eyebrow">Stock control / live balance</p><h2>คลังน้ำยา / Inventory</h2><p className="page-meta">ควบคุมยอดคงเหลือราย item, lot และ location พร้อม action ที่ต้องทำทันที</p></div>
-   {canWrite&&<div className="row"><button type="button" className="button" onClick={()=>go("receive")}>รับเข้า</button><button type="button" className="button secondary" onClick={()=>go("issue")}>ตัด stock</button></div>}
+   {canWrite&&<div className="row"><button type="button" className="button" onClick={()=>go("receive")}>รับเข้า</button><button type="button" className="button secondary" onClick={()=>go("issue")}>ตัด stock</button><button type="button" className="button secondary" onClick={()=>setBoxLabels(true)}>พิมพ์ฉลากกล่อง</button></div>}
   </header>
+  {boxLabels&&<BoxLabelDialog onClose={()=>setBoxLabels(false)}/>}
   <div className="stock-metrics">
    <Metric label="Active items" value={data.activeItemCount} detail="รายการที่เปิดใช้งาน" tone="neutral" active={status==="all"} onClick={()=>filterByStatus("all")}/>
    <Metric label="Low stock" value={data.lowStockItemCount} detail="ต่ำกว่าขั้นต่ำ" tone={data.lowStockItemCount?"danger":"ok"} active={status==="low"} onClick={()=>filterByStatus("low")}/>
