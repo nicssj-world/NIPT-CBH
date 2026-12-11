@@ -302,3 +302,7 @@ GRANT SELECT ON stock_item_barcode,stock_lot_barcode,stock_receipt_line_barcode 
 -- Supplier Bill import (migration 242): remembered supplier codes per vendor.
 GRANT SELECT,INSERT,UPDATE ON stock_supplier_item_code TO app_rw;
 GRANT SELECT ON stock_supplier_item_code TO report_ro;
+-- หมายเหตุผลตรวจ (migration 244): append-only notes on an issued result.
+GRANT SELECT,INSERT ON result_note TO app_rw;
+GRANT USAGE ON SEQUENCE result_note_sequence_seq TO app_rw;
+GRANT SELECT ON result_note TO report_ro;

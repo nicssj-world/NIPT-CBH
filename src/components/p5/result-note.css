@@ -1,0 +1,10 @@
+/* หมายเหตุผลตรวจ (Owner 2026-12-11) */
+.result-note-popup{display:grid;gap:8px}
+.result-note-popup p,.result-note-box p{margin:0}
+.result-note-who{font-weight:600}
+.result-note-body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:1.0625rem}
+.result-note-meta{color:var(--color-text-muted,#5b6472);font-size:.875rem}
+.result-note-actions{justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:var(--space-3,16px)}
+.result-note-box{display:grid;gap:6px;padding:12px 14px;border:1px solid var(--color-warning,#b7791f);border-left-width:4px;border-radius:8px;background:var(--color-warning-bg,#fffaf0)}
+.result-note-box h3{margin:0;font-size:1rem}
+.result-note-box .row{justify-content:flex-start}

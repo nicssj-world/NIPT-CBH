@@ -6,14 +6,17 @@ import {formatBe} from "../../../packages/domain/thai-date";
 import type {HisDeliveryStatus} from '../../../packages/results/his-status';
 import {HisDeliveryBadge} from './his-delivery-badge';
 import {printPdfPages,renderPdfForPrint} from '../p2/print-pdf';
+import type {ResultNote} from '../../../packages/results/result-note';
+import {ResultNotePopup,ResultNoteEditor,ResultNoteText,noteGateOpen} from './result-note';
+import {createPortal} from "react-dom";
 
 // Owner decision (Plan Rev 3.4 §7): user-facing dates are Buddhist Era.
 const be=(iso:string)=>{try{return formatBe(iso.slice(0,10));}catch{return iso;}};
 
 type Summary={template:string;noCall:boolean;qc:string|null;t21?:string|null;t18?:string|null;t13?:string|null;fetalSex?:string|null;yChromosome?:string|null;sca?:{xo:string|null;xxx:string|null;xxy:string|null;xyy:string|null}|null;fetalFraction?:number|null};
 type Release={id:string;kind:string;state:string;certified_at:string|null;revised:boolean;historical?:boolean;summary?:Summary;hisDelivery?:HisDeliveryStatus};
-type Round={id:string;number:number;state:string;current:boolean;collectionDate:string|null;redraw:{reasonCode:string;label:string;requestedAt:string}|null;result:Release|null;notices:Release[];history:{id:string;kind:string;state:string}[]};
-type Data={currentRoundId:string;releaseHold:boolean;rounds:Round[]};
+type Round={id:string;number:number;state:string;current:boolean;collectionDate:string|null;note:ResultNote|null;redraw:{reasonCode:string;label:string;requestedAt:string}|null;result:Release|null;notices:Release[];history:{id:string;kind:string;state:string}[]};
+type Data={currentRoundId:string;releaseHold:boolean;notePopup?:boolean;canEditNote?:boolean;rounds:Round[]};
 const HISTORY_STATE:Record<string,string>={Superseded:"ถูกแทนด้วยฉบับแก้ไข",Voided:"ยกเลิกแล้ว — โปรดติดต่อห้องปฏิบัติการ"};
 
 const risk=(v?:string|null)=>v??"ไม่ระบุในรายงาน";
@@ -43,8 +46,11 @@ function ResultCard({r,round}:{r:Release;round:Round}){
 }
 
 /** ANC Result Viewer (Plan §11.8, §11.10, LD-08): the current round first, earlier rounds only under history; nothing unreleased. */
-export function AncResults({caseId,onCurrentRelease}:{caseId:string;onCurrentRelease?:(released:boolean)=>void}){
+/** หมายเหตุผลตรวจ (Owner 2026-12-11): when the current result has a Lab note, ANC first sees it in a popup ("รับทราบ เปิดผลตรวจ"),
+ *  every time; the result shows only after that. `onNoteCancel` lets the "ดูผลตรวจ" dialog close on "ยกเลิก". */
+export function AncResults({caseId,onCurrentRelease,onNoteCancel,ln}:{caseId:string;onCurrentRelease?:(released:boolean)=>void;onNoteCancel?:()=>void;ln?:string|null}){
  const [d,setD]=useState<Data|null>(null),[error,setError]=useState(""),[hidden,setHidden]=useState(false);
+ const [noteAck,setNoteAck]=useState(false),[notePopupOpen,setNotePopupOpen]=useState(true),[editingNote,setEditingNote]=useState(false);
  useEffect(()=>{let live=true;labApi<Data>(`/api/p5/cases/${caseId}/results`).then(x=>{if(live){setD(x);onCurrentRelease?.(!!x.rounds.find(r=>r.current)?.result);}}).catch(e=>{if(!live)return;if((e as {status?:number}).status===404||(e as {status?:number}).status===403)setHidden(true);else setError(failureText(e));});return()=>{live=false;};},[caseId,onCurrentRelease]);
  if(hidden)return null;
  const current=d?.rounds.find(r=>r.current),earlier=d?.rounds.filter(r=>!r.current)??[];
@@ -56,7 +62,17 @@ export function AncResults({caseId,onCurrentRelease}:{caseId:string;onCurrentRel
    {current&&<div className="stack">
 
     {current.redraw&&<p><span className="badge warning">ต้องเก็บตัวอย่างใหม่ — รอบที่ {current.number+1}</span> {current.redraw.label}</p>}
-    {current.result?<ResultCard r={current.result} round={current}/>
+    {noteGateOpen(d,current,noteAck)&&current.note?<>
+      {notePopupOpen&&createPortal(<ResultNotePopup note={current.note} ln={ln} onCancel={()=>{setNotePopupOpen(false);onNoteCancel?.();}} onProceed={()=>setNoteAck(true)}/>,document.body)}
+      <div className="result-note-box" role="status"><h3>มีหมายเหตุจากห้องปฏิบัติการ</h3><p>อ่านหมายเหตุก่อนเปิดผลตรวจ</p>
+       <div className="row"><button type="button" className="button" onClick={()=>setNotePopupOpen(true)}>อ่านหมายเหตุ</button></div></div></>
+    :current.result?<>
+      <ResultCard r={current.result} round={current}/>
+      {(current.note||d.canEditNote)&&<div className="result-note-box"><h3>หมายเหตุจากห้องปฏิบัติการ</h3>
+       {current.note?<ResultNoteText note={current.note}/>:<p className="result-note-meta">ยังไม่มีหมายเหตุ</p>}
+       {d.canEditNote&&<div className="row"><button type="button" className="button small secondary" onClick={()=>setEditingNote(true)}>{current.note?"แก้ไขหมายเหตุ":"เพิ่มหมายเหตุ"}</button></div>}</div>}
+      {editingNote&&<ResultNoteEditor caseId={caseId} roundId={current.id} ln={ln} note={current.note} onClose={()=>setEditingNote(false)}
+       onSaved={note=>{setEditingNote(false);setD(x=>x&&{...x,rounds:x.rounds.map(r=>r.id===current.id?{...r,note}:r)});}}/>}</>
      :<div className="anc-result anc-result-empty"><header className="nipt-result-header"><span className="nipt-icon"><ResultIcon kind="file"/></span><div><h2 id="anc-results-h">ผลตรวจ NIPT</h2><p><strong>รอบที่ {current.number} (รอบปัจจุบัน)</strong>{current.collectionDate?` · เก็บตัวอย่าง ${be(current.collectionDate)}`:""}</p></div></header>
       <p className="anc-result-empty-text">ยังไม่มีผลตรวจที่ปล่อยสำหรับรอบนี้{d.releaseHold?" — ยังไม่ผ่านเงื่อนไขการรับรองและออกผล":""}</p></div>}
     {current.notices.map(n=><p key={n.id}>{releaseLink(n,"เปิดหนังสือแจ้ง")} <span className="badge warning">หนังสือแจ้ง — ไม่ใช่ผลตรวจ</span></p>)}
@@ -66,6 +82,7 @@ export function AncResults({caseId,onCurrentRelease}:{caseId:string;onCurrentRel
      {r.redraw&&<div><span className="badge warning">สั่งเก็บตัวอย่างใหม่</span> {r.redraw.label} · {bkk(r.redraw.requestedAt)}</div>}
      {r.notices.map(n=><div key={n.id}>{releaseLink(n,"เปิดหนังสือแจ้ง")} <span className="badge warning">หนังสือแจ้ง — ไม่ใช่ผลตรวจ</span></div>)}
      {r.result&&<div>{releaseLink(r.result,"เปิดผลตรวจของรอบนี้")}</div>}
+     {r.note&&<div className="result-note-body">หมายเหตุจากห้องปฏิบัติการ: {r.note.body}</div>}
      {r.history.map(h=><div key={h.id}>{h.kind==="RESULT"?"ผลตรวจ":"หนังสือแจ้ง"}: {HISTORY_STATE[h.state]??h.state}</div>)}
      {!r.redraw&&!r.result&&!r.notices.length&&!r.history.length&&<div className="muted">ไม่มีผลที่ปล่อย</div>}</li>)}</ul></details>}
   </>}

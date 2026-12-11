@@ -11,11 +11,13 @@ import {HOLD_TEXT} from "./native-reports";
 import {BOARD_REASON_TEXT,reasonText} from "./labels";
 import {attestErrorText,batchSignature,canShowOnPatient,canSend,needsAbnormalTick,needsReviewTick,outcomeText,outcomeTone,selectedRows,sendTicks,type BoardTab,type SendOutcome} from "./release-board-logic";
 import {BulkDiscardDialog,DiscardDialog,PickPatientDialog} from "./release-board-dialogs";
+import type {ResultNote} from "../../../packages/results/result-note";
+import {ResultNoteEditor} from "./result-note";
 
 // One results board: Action needed / Waiting for HIS / Sent. The server (releaseQueue `board`) decides which tab a row belongs to and why;
 // this component only lists, selects and calls the existing actions. A result is never shown as visible to ANC before "ส่ง HIS" succeeded.
-export type BoardRow={key:string;source:"HALOS"|"READYGEN";versionId:string|null;halosRowId:string|null;rowVersion:number|null;ln:string|null;hn:string|null;lnHalos:string|null;sampleId:string|null;template:string|null;abnormal:boolean;reviewed:boolean;reasons:{code:string;fixHref?:string}[];hisDelivery?:HisDeliveryStatus;pdfHref:string|null};
-type Board={rows:BoardRow[];counts:Record<BoardTab,number>;canRevise:boolean;truncated:boolean;page:{number:number;size:number;total:number;totalPages:number;hasNext:boolean}};
+export type BoardRow={key:string;source:"HALOS"|"READYGEN";versionId:string|null;halosRowId:string|null;rowVersion:number|null;ln:string|null;hn:string|null;lnHalos:string|null;sampleId:string|null;template:string|null;abnormal:boolean;reviewed:boolean;reasons:{code:string;fixHref?:string}[];hisDelivery?:HisDeliveryStatus;pdfHref:string|null;caseId?:string;roundId?:string;note?:ResultNote|null};
+type Board={rows:BoardRow[];counts:Record<BoardTab,number>;canRevise:boolean;canNote?:boolean;truncated:boolean;page:{number:number;size:number;total:number;totalPages:number;hasNext:boolean}};
 const TABS:[BoardTab,string][]=[["ACTION","ต้องจัดการ"],["READY","รออนุมัติผลและส่ง HIS"],["SENT","ส่งแล้ว"]];
 const HELP:Record<BoardTab,string>={ACTION:"รายการที่ยังส่ง HIS ไม่ได้หรือส่งไฟล์ไม่สำเร็จ — แก้ตามเหตุผลที่แสดง เลือกผู้ป่วย ทิ้งรายการ หรือกดไอคอนส่ง HIS อีกครั้ง",READY:"ผลที่นำเข้าหรือออกรายงานแล้ว ยังไม่ถูกส่ง และผลที่กำลังเขียนไฟล์ไป HIS — ANC จะเห็นผลหลังกด “ส่ง HIS” สำเร็จเท่านั้น",SENT:"ผลที่เขียน PDF, .res และ .ok ลงโฟลเดอร์ HIS สำเร็จแล้ว เรียงใหม่สุดก่อน"};
 const TEMPLATE_TEXT:Record<string,string>={SINGLETON:"ครรภ์เดี่ยว",TWIN:"ครรภ์แฝด"};
@@ -32,6 +34,7 @@ export function ReleaseBoard({tab,onTab,refreshKey=0,sentExtras,scope="PATIENT"}
  const [shownTick,setShownTick]=useState(false),[showing,setShowing]=useState(false),[shownResult,setShownResult]=useState<{ok:number;failed:{row:BoardRow;code:string;linked:boolean}[]}|null>(null);
  const [sending,setSending]=useState(false),[outcomes,setOutcomes]=useState<{row:BoardRow;outcome:SendOutcome}[]|null>(null),[sendError,setSendError]=useState("");
  const [dialog,setDialog]=useState<{kind:"pick"|"discard";row:BoardRow}|{kind:"bulk";rows:BoardRow[]}|null>(null);
+ const [noteRow,setNoteRow]=useState<BoardRow|null>(null);
  const seq=useRef(0),sendKey=useRef<{sig:string;key:string}|null>(null);
  const load=useCallback(async(silent=false)=>{const n=++seq.current;if(!silent)setLoading(true);
   try{const d=await labApi<Board>("/api/p5/results",{action:"board",tab,page,pageSize,scope,...(term?{q:term}:{})});if(n===seq.current){setData(d);setCounts(d.counts);setError("");}}
@@ -109,13 +112,14 @@ export function ReleaseBoard({tab,onTab,refreshKey=0,sentExtras,scope="PATIENT"}
       <td>{who(r)}</td><td>{source(r)}</td>
       <td>{tab==="ACTION"?<ul className="help board-reasons">{r.reasons.map(x=><li key={x.code}>{reasonLabel(x.code)}{x.fixHref&&<> · <Link href={x.fixHref}>แก้ที่นี่</Link></>}</li>)}</ul>
        :tab==="READY"?<span className="board-status">{r.hisDelivery?<HisDeliveryBadge status={r.hisDelivery}/>:<Status tone="warning">รออนุมัติผลและส่ง HIS</Status>}{r.abnormal&&<span className="badge danger">ผิดปกติ</span>}{!r.reviewed&&<span className="badge warning">ยังไม่ตรวจรับ</span>}</span>
-       :<span className="board-status">{r.hisDelivery?<HisDeliveryBadge status={r.hisDelivery} showError/>:<Status tone="good">ส่งแล้ว</Status>}{r.abnormal&&<span className="badge danger">ผิดปกติ</span>}</span>}</td>
+       :<span className="board-status">{r.hisDelivery?<HisDeliveryBadge status={r.hisDelivery} showError/>:<Status tone="good">ส่งแล้ว</Status>}{r.abnormal&&<span className="badge danger">ผิดปกติ</span>}{r.note&&<span className="badge info" title={r.note.body}>มีหมายเหตุ</span>}</span>}</td>
       <td>{r.pdfHref?<PdfPreviewButton src={r.pdfHref} title="เปิด PDF"/>:<span className="muted">—</span>}</td>
       <td><span className="action-bar">
        {tab==="READY"&&r.versionId&&!r.hisDelivery&&<button type="button" className="button small" disabled={sending} onClick={()=>sendRow(r)}>ส่ง HIS</button>}
        {tab==="ACTION"&&r.versionId&&r.reasons.some(x=>x.code==="UNLINKED")&&<button type="button" className="button small" onClick={()=>setDialog({kind:"pick",row:r})}>เลือกผู้ป่วย</button>}
        {tab==="ACTION"&&data?.canRevise&&!r.hisDelivery&&<button type="button" className="button small secondary" onClick={()=>setDialog({kind:"discard",row:r})}>ทิ้งรายการนี้</button>}
        {tab!=="READY"&&r.versionId&&r.hisDelivery&&!["ATTESTED","NOT_APPLICABLE"].includes(r.hisDelivery.code)&&<ResendHisButton versionId={r.versionId} onQueued={m=>{setNotice(m);void load();}} onError={setSendError}/>}
+       {data?.canNote&&r.caseId&&r.roundId&&<button type="button" className="button small secondary" onClick={()=>setNoteRow(r)}>{r.note?"แก้ไขหมายเหตุ":"หมายเหตุ"}</button>}
        {r.versionId&&<Link className="button small secondary" href={`/results/${r.versionId}`}>รายละเอียด</Link>}
       </span></td></tr>)
       :<tr><td colSpan={cols} className="empty-row">{loading?"กำลังโหลด…":empty}</td></tr>}</tbody></table></div>}
@@ -143,6 +147,7 @@ export function ReleaseBoard({tab,onTab,refreshKey=0,sentExtras,scope="PATIENT"}
    {data&&data.page.total>0&&<Pager label="รายการผลตรวจ" page={data.page.number} pageSize={data.page.size} total={data.page.total} totalPages={data.page.totalPages} busy={loading} onPage={n=>{clearSelection();setPage(n);}} onSize={n=>{clearSelection();setPageSize(n);setPage(1);}}/>}
    {tab==="SENT"&&sentExtras}
   </div>
+  {noteRow&&noteRow.caseId&&noteRow.roundId&&<ResultNoteEditor caseId={noteRow.caseId} roundId={noteRow.roundId} ln={noteRow.ln} note={noteRow.note??null} onClose={()=>setNoteRow(null)} onSaved={note=>{setNoteRow(null);setNotice(note?"บันทึกหมายเหตุแล้ว — ANC จะเห็นเป็น popup ก่อนเปิดผลตรวจ":"ลบหมายเหตุแล้ว");void load();}}/>}
   {dialog?.kind==="pick"&&<PickPatientDialog row={dialog.row} onClose={()=>setDialog(null)} onDone={m=>void done(m)}/>}
   {dialog?.kind==="discard"&&<DiscardDialog row={dialog.row} onClose={()=>setDialog(null)} onDone={m=>void done(m)}/>}
   {dialog?.kind==="bulk"&&<BulkDiscardDialog rows={dialog.rows} onClose={()=>{setDialog(null);clearSelection();}} onDone={m=>{clearSelection();void done(m);}} onChanged={()=>{clearSelection();void load();}}/>}

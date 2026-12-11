@@ -16,7 +16,7 @@ export function ViewResultButton({caseId,ln,hn,name,className="button secondary"
   <button type="button" className={className+" view-result-button"} aria-haspopup="dialog" onClick={()=>setOpen(true)}><CaseActionIcon released/> ดูผลตรวจ<span className="sr-only"> LN {ln}</span></button>
   {open&&createPortal(<Dialog title="ดูผลตรวจ" onClose={()=>setOpen(false)}><div className="result-popup">
    <p className="result-popup-id">{name&&<strong>{name}</strong>}{name&&" · "}HN {hn??"ยังไม่ยืนยัน"} · LN <Ln value={ln}/></p>
-   <AncResults caseId={caseId}/>
+   <AncResults caseId={caseId} ln={ln} onNoteCancel={()=>setOpen(false)}/>
   </div></Dialog>,document.body)}
  </>;
 }

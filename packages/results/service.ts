@@ -23,6 +23,7 @@ import {operationalWorkflow} from '../lab/operational';
 import {digest} from '../pooling/calculation';
 import {isoDate} from '../domain/thai-date';
 import {reportDownloadName} from '../readygen/report-name';
+import {currentResultNotes,seesNotePopup} from './result-note';
 
 // P5 Result Management service (Plan §11, §5.7–§5.10). Restricted synthetic: every path ends before release. Certification is
 // evaluated in the acting transaction and then answered with RELEASE_HOLD (AL-5/OD-05/OD-07); the database refuses any release.
@@ -896,9 +897,12 @@ export async function ancCaseResults(db:Queryable,user:Staff,caseId:string){
  // NIPT-CBH release, and never gets one here; ANC reads it as its own kind of result, with the exact PDF, and nothing about it is "certified" by us.
  const legacy=(await db.query<{id:string;round_id:string;parsed:Parsed}>('SELECT h.version_id id,h.round_id,v.parsed FROM historical_reported_result h JOIN result_report_version v ON v.id=h.version_id WHERE h.case_id=$1',[c.id])).rows;
  const delivery=await readHisDeliveryStatuses(db,releases.rows.map(r=>r.version_id));
- return {currentRoundId:c.current_round_id,releaseHold:!await operationalWorkflow(db),rounds:rounds.rows.map(r=>{
+ // หมายเหตุผลตรวจ (Owner 2026-12-11): the Lab's note on an issued result; ANC sees it in a popup before the result.
+ const notes=await currentResultNotes(db,rounds.rows.map(r=>r.id));
+ return {currentRoundId:c.current_round_id,releaseHold:!await operationalWorkflow(db),notePopup:seesNotePopup(user),
+  canEditNote:authorize(user,'result.note.write',{unitId:c.unit_id??undefined,origin:c.registration_origin as 'ANC'}),rounds:rounds.rows.map(r=>{
   const d=redraws.rows.find(x=>x.source_round_id===r.id);const mine=releases.rows.filter(x=>x.round_id===r.id);
-  return {id:r.id,number:r.round_number,state:r.state,current:r.id===c.current_round_id,collectionDate:r.collection_date,
+  return {id:r.id,number:r.round_number,state:r.state,current:r.id===c.current_round_id,collectionDate:r.collection_date,note:notes.get(r.id)??null,
    redraw:d?{reasonCode:d.reason_code,label:REDRAW_LABELS[d.reason_code as keyof typeof REDRAW_LABELS]??REDRAW_LABELS.OTHER,requestedAt:d.requested_at}:null,
    result:(()=>{const x=mine.find(y=>y.kind==='RESULT'&&y.state==='Active');if(x)return {id:x.id,kind:x.kind,state:x.state,certified_at:x.certified_at,revised:x.revised,summary:ancSummary(x.parsed),hisDelivery:delivery.get(x.version_id)};
     const h=legacy.find(y=>y.round_id===r.id);return h?{id:h.id,kind:'RESULT',state:'HistoricalReported',certified_at:null,revised:false,historical:true as const,summary:ancSummary(h.parsed)}:null;})(),

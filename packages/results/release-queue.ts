@@ -5,6 +5,7 @@ import {authorize} from '../security/policy';
 import {worklistAll,type ReportDeps} from '../readygen/reports';
 import {validationGateIssues,releaseReviewed} from './service';
 import {readHisDeliveryStatuses,type HisDeliveryStatus} from './his-status';
+import {currentResultNotes,type ResultNote} from './result-note';
 
 // The results board read model: one place that says which tab every report is in.
 //   ACTION = somebody must do something (a HALOS row on HOLD, or a PDF that is unlinked / in conflict / blocked / linked but not ready)
@@ -14,7 +15,9 @@ import {readHisDeliveryStatuses,type HisDeliveryStatus} from './his-status';
 //            (EQA / "มีผลใน HIS แล้ว"). A certified result whose files are still being written stays in READY ("กำลังส่ง HIS");
 //            one whose send failed or never ran goes to ACTION with the reason and the "ส่ง HIS อีกครั้ง" button.
 export type BoardRow={key:string;source:'HALOS'|'READYGEN';versionId:string|null;halosRowId:string|null;rowVersion:number|null;ln:string|null;hn:string|null;lnHalos:string|null;sampleId:string|null;template:string|null;
- abnormal:boolean;reviewed:boolean;reasons:{code:string;fixHref?:string}[];hisDelivery?:HisDeliveryStatus;pdfHref:string|null};
+ abnormal:boolean;reviewed:boolean;reasons:{code:string;fixHref?:string}[];hisDelivery?:HisDeliveryStatus;pdfHref:string|null;
+ /** Issued (CertifiedReleased) rows only: where the Lab writes หมายเหตุผลตรวจ (Owner 2026-12-11) and the current note. */
+ caseId?:string;roundId?:string;note?:ResultNote|null};
 export type BoardTab='ACTION'|'READY'|'SENT';
 
 /** Where a person fixes the cause of a reason code. Codes that need no data fix (e.g. UNLINKED) have no link. */
@@ -46,7 +49,7 @@ export function isSendResolvable(g:{failed:string[];pending:string[]}):boolean{
  return items.length>0&&items.every(i=>EVIDENCE_RECORDED_BY_SEND.has(i));
 }
 
-type V={id:string;state:string;row_version:number;case_id:string|null;origin:string;template_kind:string;abnormal:boolean;changed:Date;ln:string|null;ln_halos:string|null;hn:string|null;sample_id:string|null;unit_id:string|null;registration_origin:string|null;is_eqa:boolean;attempt_state:string|null};
+type V={id:string;state:string;row_version:number;case_id:string|null;round_id:string|null;origin:string;template_kind:string;abnormal:boolean;changed:Date;ln:string|null;ln_halos:string|null;hn:string|null;sample_id:string|null;unit_id:string|null;registration_origin:string|null;is_eqa:boolean;attempt_state:string|null};
 
 /** Upper bounds of what one board call reads. `truncated` in the response says a bound cut rows off. Not part of the API input; tests pass smaller ones. */
 export const BOARD_CAPS={halos:500,versions:1000};
@@ -55,7 +58,7 @@ export async function releaseQueue(db:Queryable,user:Staff,deps:ReportDeps,input
  const d=schema.parse(input),q=d.q.replace(/[%_\\]/g,'');
  // Versions: not historical, kind RESULT. The visible set is the same for the three tabs so the counts add up.
  const fetched=(await db.query<V>(
-  `SELECT v.id,v.state,v.row_version,v.case_id,v.origin,v.template_kind,COALESCE((v.parsed->>'abnormal')::boolean,false) abnormal,v.state_changed_at changed,
+  `SELECT v.id,v.state,v.row_version,v.case_id,v.round_id,v.origin,v.template_kind,COALESCE((v.parsed->>'abnormal')::boolean,false) abnormal,v.state_changed_at changed,
     COALESCE(l.ln,v.parsed->'identifiers'->'labNumber'->>'value') ln,n.ln_halos,COALESCE(ci.hn,v.parsed->'identifiers'->'hn'->>'value') hn,a.printed_sample_id sample_id,
     (SELECT s.unit_id FROM case_unit_scope s WHERE s.case_id=v.case_id ORDER BY s.unit_id LIMIT 1) unit_id,c.registration_origin,
     (v.case_id IS NOT NULL AND EXISTS(SELECT 1 FROM eqa_case e WHERE e.case_id=v.case_id)) is_eqa,a.state attempt_state
@@ -88,6 +91,7 @@ export async function releaseQueue(db:Queryable,user:Staff,deps:ReportDeps,input
   :byTab(d.tab).map(v=>({at:new Date(v.changed).getTime(),v}));
  const total=items.length,start=(d.page-1)*d.pageSize,slice=items.slice(start,start+d.pageSize);
  const rows:BoardRow[]=[];
+ const notes=await currentResultNotes(db,slice.flatMap(i=>i.v?.state==='CertifiedReleased'&&i.v.round_id&&i.v.case_id?[i.v.round_id]:[]));
  for(const i of slice){
   if(i.halos){const h=i.halos;
    rows.push({key:`halos:${h.rowId}`,source:'HALOS',versionId:null,halosRowId:h.rowId,rowVersion:null,ln:h.ln,hn:h.hn,lnHalos:h.lnHalos,sampleId:h.sampleId,template:h.template,abnormal:false,reviewed:false,
@@ -108,7 +112,8 @@ export async function releaseQueue(db:Queryable,user:Staff,deps:ReportDeps,input
    reasons=[...new Set(codes)].map(code=>{const href=fixHrefFor(code,v.case_id);return {code,...(href?{fixHref:href}:{})};});
   }
   rows.push({key:`version:${v.id}`,source:v.origin==='INTERNAL_GENERATED'?'HALOS':'READYGEN',versionId:v.id,halosRowId:null,rowVersion:v.row_version,ln:v.ln,hn:v.hn,lnHalos:v.ln_halos,sampleId:v.sample_id,template:v.template_kind,
-   abnormal:v.abnormal,reviewed:d.tab==='READY'||d.tab==='SENT'||!!sent?await releaseReviewed(db,v.id):false,reasons,...(sent?{hisDelivery:sent}:{}),pdfHref:`/api/p5/results/${v.id}/file`});
+   abnormal:v.abnormal,reviewed:d.tab==='READY'||d.tab==='SENT'||!!sent?await releaseReviewed(db,v.id):false,reasons,...(sent?{hisDelivery:sent}:{}),pdfHref:`/api/p5/results/${v.id}/file`,
+   ...(v.state==='CertifiedReleased'&&v.case_id&&v.round_id?{caseId:v.case_id,roundId:v.round_id,note:notes.get(v.round_id)??null}:{})});
  }
- return {rows,counts,canRevise:authorize(user,'result.revise'),truncated:w.truncated||versionsTruncated,page:{number:d.page,size:d.pageSize,total,totalPages:Math.max(1,Math.ceil(total/d.pageSize)),hasNext:start+d.pageSize<total}};
+ return {rows,counts,canRevise:authorize(user,'result.revise'),canNote:authorize(user,'result.note.write'),truncated:w.truncated||versionsTruncated,page:{number:d.page,size:d.pageSize,total,totalPages:Math.max(1,Math.ceil(total/d.pageSize)),hasNext:start+d.pageSize<total}};
 }

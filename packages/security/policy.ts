@@ -78,6 +78,8 @@ const rows = {
   "notice.release": "--CY---R-",
   "result.revise": "--PY---R-",
   "result.read.released": "UUYY-B---",
+  // หมายเหตุผลตรวจ (Owner 2026-12-11): the Lab writes a note on an issued result; whoever reads the released result reads the note.
+  "result.note.write": "--YY-----",
   "result.read.obsolete": "--YY---R-",
   // ลงผลสปสช. (Owner 2026-11-09): lab staff copy a released result into the NHSO system and record that it was entered.
   "nhso.entry": "--YY-----",
