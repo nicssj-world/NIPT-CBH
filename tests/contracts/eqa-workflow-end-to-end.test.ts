@@ -27,6 +27,8 @@ it.skipIf(!hasSources)('EQA: registered and placed in a Task List, its PDF is is
   const runLabel=(await f.db.query<{run_label:string}>('SELECT run_label FROM lab_batch WHERE id=$1',[f.batchId])).rows[0].run_label;
   const registry=async()=>(await f.run(t=>readEqaRegistry(t,user,{}))).rows.filter(r=>r.caseId===eqa.caseId);
 
+  // The Task List Sample ID follows the pregnancy type typed at EQA registration: twins carry D, a singleton does not.
+  expect(eqa.printed).toMatch(/^[0-9]{2}B[0-9]{9}-1$/);expect(twin.printed).toMatch(/^[0-9]{2}B[0-9]{9}D-1$/);
   // 1. In the EQA module after registration and Task List placement: LN Halos issued, Run shown, no report yet; the patient is not listed.
   const all=(await f.run(t=>readEqaRegistry(t,user,{}))).rows;
   expect(all.map(r=>r.caseId).sort()).toEqual([eqa.caseId,twin.caseId].sort());

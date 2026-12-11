@@ -102,3 +102,20 @@ it('an EQA that was opened (view-log rows exist) can be deleted (migration 194)'
   expect((await f.db.query('SELECT 1 FROM nipt_case WHERE id=$1',[e.caseId])).rows).toHaveLength(0);
  }finally{await f.close();}
 },180000);
+
+it('a Twins EQA carries its pregnancy type from the registration: label code and LN Halos search have D, a Singleton does not',async()=>{
+ const f=await inboundFixture();
+ try{
+  const {unit,lab}=await registrar(f.db);
+  const single=await tx(f.db,()=>registerEqaCase(f.db,lab,card(unit,6),f.lookupKey,{store:f.store}));
+  const twins=await tx(f.db,()=>registerEqaCase(f.db,lab,{...card(unit,7),pregnancy:'Twins'},f.lookupKey,{store:f.store}));
+  const queue=await tx(f.db,()=>intake.labWorklist(f.db,lab));
+  const row=(roundId:string)=>queue.attempts.find(a=>a.roundId===roundId)!;
+  expect(row(single.roundId)).toMatchObject({pregnancy:'Singleton',labelCode:single.lnHalos});
+  expect(row(twins.roundId)).toMatchObject({pregnancy:'Twins',labelCode:twins.lnHalos+'D'});
+  const labels=await tx(f.db,()=>intake.previewLabels(f.db,lab,{roundIds:[single.roundId,twins.roundId],includeName:false}));
+  expect(labels.codes).toEqual([single.lnHalos,twins.lnHalos+'D']);
+  const found=await tx(f.db,()=>intake.labWorklistPage(f.db,lab,{q:twins.lnHalos+'D'}));
+  expect(found.attempts.map(a=>a.roundId)).toEqual([twins.roundId]);
+ }finally{await f.close();}
+},180000);

@@ -56,8 +56,8 @@ const ATTEMPTS=`FROM analytical_attempt a JOIN specimen_round_current r ON r.id=
 const ATTEMPT_IDS=`FROM analytical_attempt a JOIN nipt_case c ON c.id=a.case_id
  WHERE c.current_round_id=a.round_id AND c.registration_origin<>'HISTORICAL' AND a.attempt_number=(SELECT max(x.attempt_number) FROM analytical_attempt x WHERE x.round_id=a.round_id) AND NOT EXISTS(SELECT 1 FROM historical_reported_result hr WHERE hr.case_id=a.case_id AND hr.round_id=a.round_id)
  AND (COALESCE(${FIRST_UNIT}::text,'')||':'||c.registration_origin)=ANY($1::text[])`;
-const TWINS=`(SELECT x.pt FROM (SELECT d.created_at,d.payload->'draft'->'pregnancy'->>'type' pt FROM p2_document_revision d WHERE d.round_id=a.round_id AND d.kind='REQUEST'
-   UNION ALL SELECT p.created_at,p.panel->>'pregnancyType' FROM p2_paper_review p WHERE p.round_id=a.round_id AND p.kind='REQUEST' AND p.status='Verified') x WHERE x.pt IN ('Singleton','Twins') ORDER BY x.created_at DESC LIMIT 1)='Twins'`;
+const TWINS=`COALESCE((SELECT x.pt FROM (SELECT d.created_at,d.payload->'draft'->'pregnancy'->>'type' pt FROM p2_document_revision d WHERE d.round_id=a.round_id AND d.kind='REQUEST'
+   UNION ALL SELECT p.created_at,p.panel->>'pregnancyType' FROM p2_paper_review p WHERE p.round_id=a.round_id AND p.kind='REQUEST' AND p.status='Verified') x WHERE x.pt IN ('Singleton','Twins') ORDER BY x.created_at DESC LIMIT 1),(SELECT eq.pregnancy FROM eqa_case eq WHERE eq.round_id=a.round_id))='Twins'`;
 const fifoSql=(dir:'asc'|'desc')=>`(SELECT n.ln_halos FROM specimen_lab_number n WHERE n.round_id=r.id ORDER BY n.ln_halos LIMIT 1) ${dir==='asc'?'ASC':'DESC'} NULLS LAST,r.received_at ${dir==='asc'?'ASC':'DESC'} NULLS LAST,l.ln ASC,a.id ASC`; // null receipt last in both directions, immutable tie keys (receive-sort.ts)
 
 /** (unit, origin) pairs this user may read, exactly as authorize() decides per case ("" = a case with no unit scope). */
