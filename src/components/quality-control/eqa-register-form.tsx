@@ -38,7 +38,7 @@ export function EqaRegisterForm({units}:{units:Unit[]}){
   <button ref={trigger} type="button" className="button" onClick={()=>{setOpen(true);setDone(null);setError("");key.current=crypto.randomUUID();}}>ลงทะเบียน EQA</button>
   {open&&<Dialog title="ลงทะเบียนตัวอย่าง EQA" onClose={close} dirty={!done&&!!(f.sampleRef||f.surname)}>
    {done?<div className="stack"><p role="status" className="notice success">ลงทะเบียนและรับตัวอย่างแล้ว LN Halos <strong>{done.lnHalos}</strong></p>
-     <p className="help">ขั้นต่อไปเหมือนผู้ป่วยปกติ: รับตัวอย่าง (กดยืนยันครั้งเดียว) แล้วจัดเข้า Task List</p>
+     <p className="help">ขั้นต่อไป: จัดเข้า Task List จากคิวงาน Lab</p>
      <div className="dialog-actions"><Link className="button" href={`/cases/${done.caseId}`}>ดูรายละเอียดตัวอย่าง</Link><button type="button" className="button secondary" onClick={close}>ปิด</button></div></div>
    :<form className="stack" onSubmit={e=>{e.preventDefault();if(ready&&!busy)void submit();}}>
     <p className="help">กรอกตามบัตร Referral ของผู้จัดเท่านั้น ระบบไม่เดาค่าที่ไม่มีในบัตร (เช่น EDD) และไม่มีการส่งผลไปยัง HIS</p>
