@@ -496,7 +496,8 @@ export async function recordQc5(db:Queryable,user:Staff,input:unknown){
   const a=(await db.query<{state:string}>('SELECT state FROM analytical_attempt WHERE id=$1',[v.attempt_id])).rows[0];
   if(a.state==='Assigned'){
    await db.query("UPDATE analytical_attempt SET state='InProgress' WHERE id=$1",[v.attempt_id]);
-   await db.query('UPDATE specimen_round SET analysis_started=true WHERE id=$1',[v.round_id]);a.state='InProgress';
+   // Only when not yet set (finalizeSheet sets it): the Worker may not update a Re-Sampling round (>=2) at all, even with no change (WORKER_ROUND2_PROHIBITED).
+   await db.query('UPDATE specimen_round SET analysis_started=true WHERE id=$1 AND NOT analysis_started',[v.round_id]);a.state='InProgress';
   }
   if(a.state==='InProgress')await db.query("UPDATE analytical_attempt SET state='AnalysisComplete' WHERE id=$1",[v.attempt_id]);
   if(['InProgress','AnalysisComplete'].includes(a.state))await db.query("UPDATE analytical_attempt SET state='FinalQcAccepted' WHERE id=$1",[v.attempt_id]);
@@ -522,7 +523,7 @@ export async function recordQc5(db:Queryable,user:Staff,input:unknown){
  const sourceHash=digest({report:v.sha256,attemptId:v.attempt_id,poolId:upstream.poolId,dnbId:upstream.dnbId,sequencingId:upstream.sequencingId,benchReviewId:upstream.benchReviewId??null,reviewId:reviewed.id});
  const qc5=(await db.query<{id:string}>(`INSERT INTO result_qc5_review(version_id,attempt_id,pool_id,dnb_id,sequencing_id,report_sha256,source_sha256,review_id,criteria_reference,reason,reviewer_id,bench_review_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,[v.id,v.attempt_id,upstream.poolId,upstream.dnbId,upstream.sequencingId,v.sha256,sourceHash,reviewed.id,d.criteriaReference,d.reason,user.id,upstream.benchReviewId??null])).rows[0];
  const a=(await db.query<{state:string}>('SELECT state FROM analytical_attempt WHERE id=$1',[v.attempt_id])).rows[0];
- if(a.state==='Assigned'&&upstream.benchReviewId){await db.query("UPDATE analytical_attempt SET state='InProgress' WHERE id=$1",[v.attempt_id]);a.state='InProgress';await db.query('UPDATE specimen_round SET analysis_started=true WHERE id=$1',[v.round_id]);}
+ if(a.state==='Assigned'&&upstream.benchReviewId){await db.query("UPDATE analytical_attempt SET state='InProgress' WHERE id=$1",[v.attempt_id]);a.state='InProgress';await db.query('UPDATE specimen_round SET analysis_started=true WHERE id=$1 AND NOT analysis_started',[v.round_id]);}
  if(a.state==='InProgress')await db.query("UPDATE analytical_attempt SET state='AnalysisComplete' WHERE id=$1",[v.attempt_id]);
  if(['InProgress','AnalysisComplete'].includes(a.state))await db.query("UPDATE analytical_attempt SET state='FinalQcAccepted' WHERE id=$1",[v.attempt_id]);
  const gate=(await gateFor(db,v,'VALIDATION'))!;
