@@ -1,5 +1,7 @@
 import {it,expect,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
+import {existsSync} from 'node:fs';
+import path from 'node:path';
 import {task3Fixture,halosWorkbook,signerSetup,approveInterpretation,masters} from '../helpers/task3';
 import {previewHalosImport,decideHalosImport} from '../../packages/readygen/halos-import';
 import {finalizeReports,reportWorklist} from '../../packages/readygen/reports';
@@ -11,7 +13,10 @@ import {readVersionFile} from '../../packages/results/service';
 
 // The whole EQA workflow as the Quality Control page drives it: registration (with receipt) -> Task List (Run) -> HALOS -> PDF report ->
 // "ส่ง HIS" on the EQA board (certifies, sends nothing) -> the report is listed and downloadable in the EQA registry.
-it('EQA: registered and placed in a Task List, its PDF is issued and certified, and the result appears in the EQA module',async()=>{
+// The fixture reads the owner master workbook and report templates from .local (not in Git). A clean build worktree, as the deploy gate uses,
+// does not have them: skip with a visible reason instead of failing the gate (same convention as result-note.test.ts).
+const hasSources=existsSync(path.resolve('.local/lab-owner-evidence/lab-combined-master.xlsx'))&&existsSync(path.resolve('.local/task3-sources/singleton.docx'));
+it.skipIf(!hasSources)('EQA: registered and placed in a Task List, its PDF is issued and certified, and the result appears in the EQA module',async()=>{
  const f=await task3Fixture([
   {ln:'9900099701',hn:'11NIPT26',pregnancy:'Singleton',sheet:1,eqa:{surname:'POLSON',firstName:'Tonya',dob:'1988-08-23'}},
   {ln:'9900099702',hn:'9900099972',pregnancy:'Singleton',sheet:2},
