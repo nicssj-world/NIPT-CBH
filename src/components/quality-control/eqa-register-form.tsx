@@ -4,18 +4,10 @@ import {useRef,useState} from "react";
 import {useRouter} from "next/navigation";
 import {api,ApiFailure,Dialog,ErrorNotice,Field,message,type Unit} from "../p2/shared";
 import {ThaiDateInput} from "../shared/thai-date-input";
+import {eqaRegisterMessage} from "./eqa-register-messages";
 import "./quality-control.css";
 
 type Done={caseId:string;lnHalos:string};
-const EQA_MESSAGES:Record<string,string>={
- EQA_REQUIRES_NEW_LAB_DIRECT_CASE:"เลข LN หรือ Hospital No. นี้มีอยู่ในระบบแล้ว ใช้ซ้ำไม่ได้ ตรวจเลขจากบัตร Referral อีกครั้ง",
- COLLECTION_DATE_FUTURE:"วันที่เก็บตัวอย่างเป็นวันในอนาคต",
- EQA_LN_HALOS_FORMAT:"รูปแบบ LN Halos ไม่ถูกต้อง ตัวอย่าง 26B261103950 (ปี B วันที่ yymmdd เลขรัน 3 หลัก)",
- EQA_LN_HALOS_RANGE_900_999:"LN Halos ของ EQA ต้องมีเลขรัน 900-999 (เลข 001-899 เป็นของผู้ป่วย)",
- EQA_LN_HALOS_DATE_INVALID:"วันที่ใน LN Halos ไม่ถูกต้อง",
- EQA_LN_HALOS_IN_USE:"LN Halos นี้ถูกใช้แล้ว",
- EQA_CASE_HAS_PATIENT_EVIDENCE:"รายการนี้มีข้อมูลผู้ป่วยจริงอยู่แล้ว จัดเป็น EQA ไม่ได้"
-};
 /** EQA registration from the organizer's referral card. The card is the only source: nothing is inferred (it has no EDD, so none is asked). */
 export function EqaRegisterForm({units}:{units:Unit[]}){
  const router=useRouter(),key=useRef(crypto.randomUUID()),trigger=useRef<HTMLButtonElement>(null);
@@ -31,7 +23,7 @@ export function EqaRegisterForm({units}:{units:Unit[]}){
    const result=await api<Done>("/api/eqa/register",{unitId:f.unitId,idempotencyKey:key.current,organizer:f.organizer.trim(),programYear:Number(f.programYear),sampleRef:f.sampleRef.trim(),ln:f.ln.trim().replaceAll("-",""),
     surname:f.surname.trim(),firstName:f.firstName.trim(),dob:f.dob,gaWeeks:Number(f.gaWeeks),gaDays:Number(f.gaDays),collectionDate:f.collectionDate,pregnancy:f.pregnancy,...(f.lnHalos.trim()?{lnHalos:f.lnHalos.trim().toUpperCase()}:{})});
    setDone(result);router.refresh();
-  }catch(e){setError((e instanceof ApiFailure&&EQA_MESSAGES[e.code])||message(e));key.current=crypto.randomUUID();}finally{setBusy(false);}
+  }catch(e){setError((e instanceof ApiFailure&&eqaRegisterMessage(e.code,e.issues))||message(e));key.current=crypto.randomUUID();}finally{setBusy(false);}
  }
  const ready=!!(f.unitId&&f.organizer.trim()&&f.sampleRef.trim()&&f.ln.trim()&&f.surname.trim()&&f.firstName.trim()&&f.dob&&f.collectionDate&&f.gaWeeks!==""&&f.gaDays!=="");
  return <>
@@ -47,7 +39,7 @@ export function EqaRegisterForm({units}:{units:Unit[]}){
      <Field label="ผู้จัดโปรแกรม" required>{id=>input("organizer",id,{maxLength:120})}</Field>
      <Field label="ปี EQA" required>{id=>input("programYear",id,{inputMode:"numeric",maxLength:4})}</Field>
      <Field label="Hospital No. บนบัตร (ใช้เป็น HN)" required>{id=>input("sampleRef",id,{maxLength:80})}</Field>
-     <Field label="เลข LN ของตัวอย่าง" required help="เลข LN ภายในที่ไม่ซ้ำกับผู้ป่วย">{id=>input("ln",id,{inputMode:"numeric",maxLength:32})}</Field>
+     <Field label="เลข LN ของตัวอย่าง" required help="ตัวเลข 10 หลัก ไม่ซ้ำกับผู้ป่วย">{id=>input("ln",id,{inputMode:"numeric",maxLength:32})}</Field>
      <Field label="นามสกุล (Surname)" required>{id=>input("surname",id,{maxLength:120})}</Field>
      <Field label="ชื่อ (First name)" required>{id=>input("firstName",id,{maxLength:120})}</Field>
      <Field label="วันเกิด" required>{id=><ThaiDateInput id={id} value={f.dob} onChange={set("dob")} disabled={busy}/>}</Field>

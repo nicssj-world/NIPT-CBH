@@ -1,4 +1,5 @@
 import {it,expect} from 'vitest';
+import {ZodError} from 'zod';
 import {randomUUID} from 'node:crypto';
 import {inboundFixture,register,registrar} from '../helpers/inbound';
 import {tx} from '../helpers/lab';
@@ -117,5 +118,16 @@ it('a Twins EQA carries its pregnancy type from the registration: label code and
   expect(labels.codes).toEqual([single.lnHalos,twins.lnHalos+'D']);
   const found=await tx(f.db,()=>intake.labWorklistPage(f.db,lab,{q:twins.lnHalos+'D'}));
   expect(found.attempts.map(a=>a.roundId)).toEqual([twins.roundId]);
+ }finally{await f.close();}
+},180000);
+
+it('an LN that is not 10 digits (e.g. "2654-1" typed as the LN) is refused on the ln field, which the form shows as the 10-digit message',async()=>{
+ const f=await inboundFixture();
+ try{
+  const {unit,lab}=await registrar(f.db);
+  const err=await tx(f.db,()=>registerEqaCase(f.db,lab,{...card(unit,8),ln:'26541'},f.lookupKey,{store:f.store})).catch(e=>e);
+  expect(err).toBeInstanceOf(ZodError);
+  expect((err as ZodError).issues.map(i=>i.path.join('.'))).toEqual(['ln']);
+  expect((await f.db.query('SELECT 1 FROM eqa_case')).rows).toHaveLength(0);
  }finally{await f.close();}
 },180000);
