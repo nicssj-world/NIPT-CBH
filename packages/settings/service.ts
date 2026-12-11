@@ -1,7 +1,7 @@
 import type { Queryable } from "../db/connection";
 import { appendAudit } from "../db/audit";
 import { requirePermission, type Principal } from "../security/policy";
-import { settingDefinition } from "./catalog";
+import { settingDefinition, withInstalledRuleset } from "./catalog";
 import {SETTINGS} from './catalog';
 import {cancelObsoleteInboundScans} from '../jobs/obsolete-scans';
 
@@ -12,7 +12,7 @@ export async function proposeSetting(db: Queryable, user: Principal, key: string
   // OD-06: only the template set is a live choice here; the request/consent channel mode stays as it is until OD-06 is decided.
   if(key==='request_consent'&&(value as {mode?:unknown})?.mode!==(((await readActiveSettings(db)).request_consent as {mode?:string}|undefined)?.mode??SETTINGS.request_consent.default.mode))throw Error('CONSENT_MODE_PENDING_OD06');
   const d = settingDefinition(key);
-  const validated = d.schema.parse(value);
+  const validated = d.schema.parse(key === "report_interpretation" ? withInstalledRuleset(value) : value);
   requirePermission(user, d.risk === "CLINICAL" ? "settings.clinical.propose" : d.risk === "INTEGRATION" ? "settings.integration.propose" : "settings.general.change", {}, d.risk === "GENERAL" || d.risk === "SECURITY" ? "write" : "propose");
   if(key==='laboratory'&&!previousId){const active=(await readActiveSettings(db)).laboratory??SETTINGS.laboratory.default;for(const field of ['templateVersion','formulaVersion'])if((validated as Record<string,unknown>)[field]!==((active as Record<string,unknown>)[field]??(SETTINGS.laboratory.default as Record<string,unknown>)[field]))throw Error('CONTROLLED_METADATA_READ_ONLY');}
   // Owner 2026-10-18: the result PDF folder is scanned on demand only; a timer can no longer be configured.

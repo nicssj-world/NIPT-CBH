@@ -9,7 +9,7 @@ import {crc32,deflateSync} from 'node:zlib';
 import {sha256} from '../workbook/archive';
 import {openAuthorizedDirectory} from '../integrations/authorized-share';
 import {readActiveSettings} from '../settings/service';
-import {SETTINGS} from '../settings/catalog';
+import {readReportInterpretation} from '../settings/catalog';
 import {TEMPLATES,RULESET} from './interpretation';
 import {fillReport,templateParts,TOKENS,DocxError,type ReportValues,type SignerSlot,type TemplateKind} from './docx';
 import {renderDocxBatch,type RenderedPdf} from './native-word';
@@ -153,7 +153,7 @@ export async function previewPdf(db:Queryable,user:Staff,store:FileStore,id:stri
 }
 /** Product text printed on the template can differ from the product approved for reports (HNZ0011 vs HNZ0051): disclosed, never silently accepted. */
 async function approvedProduct(db:Queryable,kind:TemplateKind){
- const v=SETTINGS.report_interpretation.schema.parse((await readActiveSettings(db)).report_interpretation??SETTINGS.report_interpretation.default);
+ const v=readReportInterpretation((await readActiveSettings(db)).report_interpretation).value;
  const p=kind==='SINGLETON'?v.singletonApprovedProduct:v.twinApprovedProduct;
  return p&&p!=='NONE'?p:null;// "NONE" = no product restriction (Owner 2026-11-10): nothing to disclose or acknowledge
 }

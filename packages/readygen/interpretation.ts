@@ -7,7 +7,7 @@ import type {HalosRow} from './halos-adapter';
 // Unknown, malformed, missing or contradictory input never becomes Low Risk / Not Detected: it becomes a HOLD with a reason.
 export const READYGEN_REFERENCE_SHA256='66a519a6f75dd3edc6994661704bb1c2709ff9e9464406e0b9e72df723e8d5e3';
 export const RULESET={
- id:'CBH-READYGEN-REF',version:'1.0.0',reference:{source:'ReadyGen Config/enrichment/enrich.txt',sha256:READYGEN_REFERENCE_SHA256},
+ id:'CBH-READYGEN-REF',version:'1.1.0',reference:{source:'ReadyGen Config/enrichment/enrich.txt',sha256:READYGEN_REFERENCE_SHA256},
  trisomy:{
   t21:{field:'testChr21',map:{Negative:'Low Risk',TH21:'High Risk',TL21:'High Risk'}},
   t18:{field:'testChr18',map:{Negative:'Low Risk',TH18:'High Risk',TL18:'High Risk'}},
@@ -17,11 +17,13 @@ export const RULESET={
  sca:{negative:'Negative',tokens:['XO','XXX','XXY','XYY'],strengths:['(+++)','(+)']},
  // gender (Singleton "Fetal Gender") and gender_cbh (Twin "Y Chromosome").
  fetalGender:{Male:'Male',Female:'Female'},twinY:{Male:'Detected',Female:'Not Detected'},
- qc:{sampleQc:'Pass',operationAdvice:'Qualified',physicianAdvice:'Qualified',printed:'PASS'},
+ // Owner 2026-12-11 (1.1.0): Operation/Physician Advice "Refund" with Sample QC "Pass" prints PASS, the same as "Qualified".
+ qc:{sampleQc:'Pass',advice:['Qualified','Refund'],printed:'PASS'},
  fetalFraction:{decimals:2,templateReference:3.5},
  riskIndex:/^1\/[0-9]+(?:\.[0-9]+)?$/,
- // These HALOS findings have no section in the approved masters: any value requires clinical review.
- noSectionInTemplate:['testOther','disease','testCnv'] as const,
+ // Owner 2026-12-11 (1.1.0): the report covers T21/T18/T13 (and SCA/sex) only. Other chromosomes (e.g. HT8, T22), Disease and CNV
+ // findings have no section in the masters and are not reported; they no longer hold the report (recorded in the trace only).
+ notReported:['testOther','disease','testCnv'] as const,
  // ReadyGen reference defects that are deliberately NOT reproduced (each case is gated, see tests).
  knownReferenceDefects:[
   'testChrOther_bkgi maps T22 to the sentence "chromosome 21 trisomy"',
@@ -45,9 +47,10 @@ const trim=(v:string|undefined)=>(v??'').trim();
 export function interpretRow(row:Pick<HalosRow,'values'>,template:'SINGLETON'|'TWIN'):Interpretation{
  const holds:Hold[]=[],trace:Interpretation['trace']=[],v=row.values;
  const out:Interpretation['values']={qc:null,t21:null,t18:null,t13:null,probability:{t21:null,t18:null,t13:null},xo:null,xxx:null,xxy:null,xyy:null,fetalGender:null,yChromosome:null,fetalFraction:null};
- // QC: only Pass + Qualified + Qualified prints PASS. "Rerun" advice is never a final result, whatever the risk calls say.
+ // QC: only Pass + (Qualified|Refund) + (Qualified|Refund) prints PASS. "Rerun" advice is never a final result, whatever the risk calls say.
  const qc={sampleQc:trim(v.sampleQc),operationAdvice:trim(v.operationAdvice),physicianAdvice:trim(v.physicianAdvice)};
- if(qc.sampleQc===RULESET.qc.sampleQc&&qc.operationAdvice===RULESET.qc.operationAdvice&&qc.physicianAdvice===RULESET.qc.physicianAdvice)out.qc=RULESET.qc.printed;
+ const adviceOk=(a:string)=>(RULESET.qc.advice as readonly string[]).includes(a);
+ if(qc.sampleQc===RULESET.qc.sampleQc&&adviceOk(qc.operationAdvice)&&adviceOk(qc.physicianAdvice))out.qc=RULESET.qc.printed;
  else if([qc.operationAdvice,qc.physicianAdvice].some(a=>/rerun/i.test(a)))holds.push({code:'QC_RERUN_ADVISED',raw:`${qc.sampleQc}/${qc.operationAdvice}/${qc.physicianAdvice}`});
  else if(qc.sampleQc&&qc.sampleQc!==RULESET.qc.sampleQc)holds.push({code:'QC_NOT_PASS',raw:qc.sampleQc});
  else holds.push({code:'QC_STATUS_UNRECOGNIZED',raw:`${qc.sampleQc}/${qc.operationAdvice}/${qc.physicianAdvice}`});
@@ -84,7 +87,7 @@ export function interpretRow(row:Pick<HalosRow,'values'>,template:'SINGLETON'|'T
  if(!/^\d{1,2}(?:\.\d+)?$/.test(ffRaw)||!(ff>0&&ff<100))holds.push({code:'FETAL_FRACTION_INVALID',field:'fetalFraction',raw:ffRaw});
  else{out.fetalFraction=ff.toFixed(RULESET.fetalFraction.decimals);if(ff<RULESET.fetalFraction.templateReference)holds.push({code:'FETAL_FRACTION_BELOW_TEMPLATE_REFERENCE',field:'fetalFraction',raw:ffRaw});}
  trace.push({rule:'fetalFraction',input:ffRaw,output:out.fetalFraction??'HOLD'});
- for(const f of RULESET.noSectionInTemplate){const raw=trim(v[f]);if(raw)holds.push({code:`${f.toUpperCase()}_FINDING_REQUIRES_REVIEW`,field:f,raw});}
+ for(const f of RULESET.notReported){const raw=trim(v[f]);if(raw)trace.push({rule:`notReported.${f}`,input:raw,output:'NOT_REPORTED'});}
  const abnormal=[out.t21,out.t18,out.t13].includes('High Risk')||[out.xo,out.xxx,out.xxy,out.xyy].includes('Detected');
  return {status:holds.length?'HOLD':'FINAL_ELIGIBLE',holds,template,values:out,abnormal,trace,ruleset:{id:RULESET.id,version:RULESET.version,sha256:RULESET_SHA256}};
 }

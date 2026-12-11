@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {interpretRow,productCodeOf,halosGaDays,reportGaDays,RULESET_SHA256,RULESET} from '../../packages/readygen/interpretation';
-import {REPORT_RULESET_SHA256,SETTINGS} from '../../packages/settings/catalog';
+import {REPORT_RULESET_SHA256,SETTINGS,readReportInterpretation,withInstalledRuleset} from '../../packages/settings/catalog';
 import {templateProblems,renderDownloadName,uniqueNames} from '../../packages/readygen/filename';
 
 const base={sampleQc:'Pass',operationAdvice:'Qualified',physicianAdvice:'Qualified',testChr13:'Negative',testChr18:'Negative',testChr21:'Negative',testSex:'Negative',fetalFraction:'14.7',risk13:'1/39594481',risk18:'1/2143998259',risk21:'1/2143998259',gender:'Female',testOther:'',disease:'',testCnv:''};
@@ -22,12 +22,27 @@ describe('Task 3 interpretation (ReadyGen reference, fail-closed)',()=>{
   expect(r.status).toBe('HOLD');expect(r.holds.map(h=>h.code)).toEqual(expect.arrayContaining(['QC_RERUN_ADVISED','T21_TOKEN_UNRECOGNIZED']));expect(r.values.t21).toBeNull();expect(r.values.qc).toBeNull();
  });
  it('known ReadyGen reference defects are gated, not reproduced: T22 wording, T10 "101", malformed XO clause, unknown codes, missing ELSE',()=>{
-  expect(codes({testOther:'T22'})).toContain('TESTOTHER_FINDING_REQUIRES_REVIEW');
-  expect(codes({testOther:'T10'})).toContain('TESTOTHER_FINDING_REQUIRES_REVIEW');expect(codes({testOther:'101'})).toContain('TESTOTHER_FINDING_REQUIRES_REVIEW');
   for(const bad of ['XXYNot Detected','XO','XO(++)','XO(+++),XXX(+)','Monosomy X','T21'])expect(codes({testSex:bad})).toContain('SCA_TOKEN_UNRECOGNIZED');
   for(const bad of ['','ML21','Positive','negative','TH18'])expect(codes({testChr21:bad}).some(c=>/^T21_(MISSING|TOKEN_UNRECOGNIZED)$/.test(c))).toBe(true);
-  expect(codes({disease:'Chromosome 9p deletion syndrome'})).toContain('DISEASE_FINDING_REQUIRES_REVIEW');expect(codes({testCnv:'del(1)(p36)'})).toContain('TESTCNV_FINDING_REQUIRES_REVIEW');
   expect(RULESET.knownReferenceDefects.length).toBeGreaterThanOrEqual(5);
+ });
+ it('Owner 2026-12-11 (1.1.0): other chromosomes, Disease and CNV are not reported and do not hold; the T21/T18/T13 result prints',()=>{
+  for(const v of [{testOther:'HT8'},{testOther:'T22'},{testOther:'101'},{disease:'Chromosome 9p deletion syndrome'},{testCnv:'del(1)(p36)'},{testOther:'HT8',disease:'x',testCnv:'y'}]){
+   const r=run(v);expect(r.holds).toEqual([]);expect(r.status).toBe('FINAL_ELIGIBLE');
+   expect(r.values).toMatchObject({qc:'PASS',t21:'Low Risk',t18:'Low Risk',t13:'Low Risk'});expect(r.abnormal).toBe(false);
+  }
+  expect(run({testOther:'HT8'}).trace).toContainEqual({rule:'notReported.testOther',input:'HT8',output:'NOT_REPORTED'});
+  expect(run({testOther:'HT8'},'TWIN').holds).toEqual([]);
+  // A covered high-risk call is still reported as High Risk alongside an unreported finding.
+  expect(run({testOther:'HT8',testChr21:'TH21'}).values.t21).toBe('High Risk');
+ });
+ it('Owner 2026-12-11 (1.1.0): Sample QC Pass with "Refund" advice prints PASS; Rerun and non-Pass still hold',()=>{
+  for(const v of [{operationAdvice:'Refund',physicianAdvice:'Refund'},{operationAdvice:'Refund'},{physicianAdvice:'Refund'}]){
+   const r=run(v);expect(r.values.qc).toBe('PASS');expect(r.holds).toEqual([]);
+  }
+  expect(codes({sampleQc:'Fail',operationAdvice:'Refund',physicianAdvice:'Refund'})).toContain('QC_NOT_PASS');
+  expect(codes({operationAdvice:'Refund',physicianAdvice:'Rerun'})).toContain('QC_RERUN_ADVISED');
+  expect(codes({operationAdvice:'refund'})).toContain('QC_STATUS_UNRECOGNIZED');
  });
  it('QC fail, invalid FF, FF below the template reference, bad risk index and unknown gender are HOLD',()=>{
   expect(codes({sampleQc:'Fail'})).toContain('QC_NOT_PASS');expect(codes({sampleQc:'',operationAdvice:''})).toContain('QC_STATUS_UNRECOGNIZED');
@@ -38,8 +53,14 @@ describe('Task 3 interpretation (ReadyGen reference, fail-closed)',()=>{
   expect(codes({testSex:'XXY(+++)'},'TWIN')).toEqual([]);expect(codes({testSex:''},'TWIN')).toEqual([]);
  });
  it('is deterministic and versioned; the catalog literal equals the engine hash',()=>{
-  expect(run({})).toEqual(run({}));expect(run({}).ruleset).toEqual({id:'CBH-READYGEN-REF',version:'1.0.0',sha256:RULESET_SHA256});
+  expect(run({})).toEqual(run({}));expect(run({}).ruleset).toEqual({id:'CBH-READYGEN-REF',version:'1.1.0',sha256:RULESET_SHA256});
   expect(REPORT_RULESET_SHA256).toBe(RULESET_SHA256);
+  // A revision approved for 1.0.0 still reads after 1.1.0 is installed, but no longer matches (reports hold until approved again).
+  const old={...SETTINGS.report_interpretation.default,rulesetVersion:'1.0.0',rulesetSha256:'05c7c43c4e0078004155a14f0d87181153b10684861f80b621a5e5e283e9f3a0',interpretationApproved:true};
+  expect(readReportInterpretation(old)).toMatchObject({rulesetMatches:false,value:{interpretationApproved:true,rulesetVersion:'1.1.0'}});
+  expect(readReportInterpretation({...old,rulesetVersion:'1.1.0',rulesetSha256:RULESET_SHA256}).rulesetMatches).toBe(true);
+  expect(readReportInterpretation(undefined).rulesetMatches).toBe(true);
+  expect(withInstalledRuleset(old)).toMatchObject({rulesetVersion:'1.1.0',rulesetSha256:RULESET_SHA256,interpretationApproved:true});
   expect(SETTINGS.report_interpretation.default).toMatchObject({interpretationApproved:false,singletonApprovedProduct:'NONE',twinApprovedProduct:'NONE',noCallRenderingApproved:false});
  });
  it('product codes and HALOS GA',()=>{

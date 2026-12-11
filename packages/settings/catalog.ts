@@ -10,7 +10,7 @@ const pathValue = z.string().min(1).max(500).refine(x => !/[\r\n\0]/.test(x), "I
 export const NIPTY_SAVED_PATHS = { pet: "X:\\", res: "Y:\\", cfsPdf: "Z:\\", externalPdf: "D:\\Application\\NIPTY\\NIPTPDFresult", statWorkload: "D:\\Application\\NIPTY\\NIPTWorkload" } as const;
 const operationalDefaults = process.env.NIPT_MODE === "operational";
 // Must equal packages/readygen/interpretation RULESET_SHA256 (asserted by unit test); kept literal so this module stays dependency-free.
-export const REPORT_RULESET_SHA256 = "05c7c43c4e0078004155a14f0d87181153b10684861f80b621a5e5e283e9f3a0";
+export const REPORT_RULESET_SHA256 = "f1dfa272c4521c198b0efc64dd44028b58f49eb2fe2aa1b7bc5ccd00ff05697c";
 export const REPORT_PRODUCT_CHOICES = ["NONE", "HNZ0010", "HNZ0011", "HNZ0020", "HNZ0021", "HNZ0040", "HNZ0041", "HNZ0050", "HNZ0051"] as const;
 /** Google Calendar public "Holidays in Thailand" (Thai language), all-day events; observances are filtered out by packages/calendar/ics. */
 export const GOOGLE_THAI_HOLIDAYS_ICAL = "https://calendar.google.com/calendar/ical/th.th%23holiday%40group.v.calendar.google.com/public/basic.ics";
@@ -41,10 +41,10 @@ export const SETTINGS = {
   historical_backfill: { category: "Result Management", risk: "CLINICAL", schema: z.object({ anchorPolicy: z.enum(["PENDING_OD18", "A_FINAL_REPORT", "B_FINAL_REPORT_OR_CONTROL_RECORD"]), minimumProfile: z.enum(["PENDING_OD18", "OD18_A_IDENTITY_AND_ORIGINAL", "OD18_B_BALANCED"]), maxBatchRows: z.number().int().min(1).max(200) }).strict(), default: { anchorPolicy: "PENDING_OD18", minimumProfile: "PENDING_OD18", maxBatchRows: 100 } },
   // Task 3 (Owner 2026-10-25): approval of the versioned interpretation and of each product/master combination for internally
   // generated reports. Defaults approve nothing, so every internal report stays on HOLD until a CLINICAL maker-checker activation.
-  report_interpretation: { category: "Result Management", risk: "CLINICAL", schema: z.object({ rulesetId: z.literal("CBH-READYGEN-REF"), rulesetVersion: z.literal("1.0.0"),
+  report_interpretation: { category: "Result Management", risk: "CLINICAL", schema: z.object({ rulesetId: z.literal("CBH-READYGEN-REF"), rulesetVersion: z.literal("1.1.0"),
     rulesetSha256: z.literal(REPORT_RULESET_SHA256), interpretationApproved: z.boolean(), singletonApprovedProduct: z.enum(REPORT_PRODUCT_CHOICES), twinApprovedProduct: z.enum(REPORT_PRODUCT_CHOICES),
     noCallRenderingApproved: z.boolean(), approvalReference: z.string().max(300).refine(v => !/[\r\n\0]/.test(v), "REFERENCE_INVALID") }).strict(),
-    default: { rulesetId: "CBH-READYGEN-REF", rulesetVersion: "1.0.0", rulesetSha256: REPORT_RULESET_SHA256, interpretationApproved: false, singletonApprovedProduct: "NONE", twinApprovedProduct: "NONE", noCallRenderingApproved: false, approvalReference: "" } },
+    default: { rulesetId: "CBH-READYGEN-REF", rulesetVersion: "1.1.0", rulesetSha256: REPORT_RULESET_SHA256, interpretationApproved: false, singletonApprovedProduct: "NONE", twinApprovedProduct: "NONE", noCallRenderingApproved: false, approvalReference: "" } },
   report_output: { category: "Result Management", risk: "GENERAL", schema: z.object({ downloadNameTemplate: z.string().min(5).max(160).refine(v=>templateProblems(v).length===0,'DOWNLOAD_NAME_TEMPLATE_INVALID') }).strict(), default: { downloadNameTemplate: DEFAULT_DOWNLOAD_TEMPLATE } },
   // Owner 2026-11-11: Lab TAT = 8 working days from Lab receipt (Sat/Sun and synced holidays excluded), warning at 2 or fewer left.
   // holidayIcalUrl is read only by packages/calendar/holiday-sync (https, size and time limited); the default is Google's public Thai holiday calendar.
@@ -56,3 +56,13 @@ export function settingDefinition(key: string) {
   if (!(key in SETTINGS)) throw new Error("UNKNOWN_OR_LOCKED_SETTING");
   return SETTINGS[key as SettingKey];
 }
+const INSTALLED_RULESET = { rulesetId: SETTINGS.report_interpretation.default.rulesetId, rulesetVersion: SETTINGS.report_interpretation.default.rulesetVersion, rulesetSha256: REPORT_RULESET_SHA256 };
+/** report_interpretation as stored, read against the installed ruleset. A revision approved for an older ruleset (e.g. 1.0.0 after
+ *  1.1.0 is installed) still parses, but `rulesetMatches` is false so every report holds until the new ruleset is approved again. */
+export function readReportInterpretation(raw: unknown) {
+  const stored = (raw && typeof raw === "object" ? raw : SETTINGS.report_interpretation.default) as Record<string, unknown>;
+  const rulesetMatches = stored.rulesetId === INSTALLED_RULESET.rulesetId && stored.rulesetVersion === INSTALLED_RULESET.rulesetVersion && stored.rulesetSha256 === INSTALLED_RULESET.rulesetSha256;
+  return { value: SETTINGS.report_interpretation.schema.parse({ ...stored, ...INSTALLED_RULESET }), rulesetMatches };
+}
+/** The ruleset fields are fixed by the installed version: a new revision always names the installed ruleset (approving it again). */
+export const withInstalledRuleset = (value: unknown) => value && typeof value === "object" ? { ...(value as Record<string, unknown>), ...INSTALLED_RULESET } : value;

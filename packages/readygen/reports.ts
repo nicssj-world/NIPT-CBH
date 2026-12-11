@@ -8,7 +8,7 @@ import {authorize} from '../security/policy';
 import {need,assertSession,audit,uuid,LabError,caseVisible,type Staff} from '../lab/core';
 import {readPet} from '../inbound/process';
 import {petDisplayName} from '../sequencing/owner-export';
-import {SETTINGS} from '../settings/catalog';
+import {readReportInterpretation} from '../settings/catalog';
 import {pdfText} from '../results/extract';
 import {parseReport,isNoCallReport} from '../results/parser';
 import {roundRequest,registerInternalVersion,reviewInternalForRelease,purgeReleasedForReplacement} from '../results/service';
@@ -45,16 +45,17 @@ export async function masterBytes(db:Queryable|null,deps:ReportDeps,kind:'SINGLE
 /** Active CLINICAL approval of the interpretation. A default (never activated) value approves nothing. */
 export async function interpretationApproval(db:Queryable){
  const r=(await db.query<{id:string;version:number;value:unknown;created_by:string;approved_by:string|null}>("SELECT r.id,r.version,r.value,r.created_by,r.approved_by FROM setting_active a JOIN settings_revision r ON r.id=a.revision_id WHERE a.setting_key='report_interpretation'")).rows[0];
- const value=SETTINGS.report_interpretation.schema.parse(r?.value??SETTINGS.report_interpretation.default);
+ // A revision approved for an older ruleset still reads; it gives RULESET_VERSION_MISMATCH until the installed ruleset is approved again.
+ const {value,rulesetMatches}=readReportInterpretation(r?.value);
  const approvedRevision=!!r&&!!r.approved_by;
- return {revisionId:r?.id??null,revisionVersion:r?.version??null,value,approvedRevision,rulesetMatches:value.rulesetSha256===RULESET_SHA256&&value.rulesetVersion===RULESET.version};
+ return {revisionId:r?.id??null,revisionVersion:r?.version??null,value,approvedRevision,rulesetMatches:rulesetMatches&&value.rulesetSha256===RULESET_SHA256&&value.rulesetVersion===RULESET.version};
 }
 
 type SourceRow={row_id:string;import_id:string;import_state:string;classification:string;reason:string;sample_key:string;raw:Record<string,string>;attempt_id:string;round_id:string;case_id:string;export_id:string;export_kind:string;
  info_raw:Record<string,string>|null;attempt_state:string;attempt_number:number;printed_sample_id:string|null;no_call:boolean;on_hold:boolean;ln:string;ln_halos:string|null;hn:string|null;registration_origin:string;current_round_id:string;unit_id:string|null;
  pet_sha:string|null;pet_filename:string|null;pet_parsed:{specimenAt?:string;receivedAt?:string}|null;doctor:string|null;edd:string|null;pregnancy:string|null;revoked:boolean;clinical_ready:boolean;newer_row:boolean;
- internal_final:string|null;internal_version_state:string|null;open_series:boolean;active_release:boolean;halos_current:boolean};
-const SOURCE_SQL=`SELECT h.id row_id,h.import_id,i.state import_state,h.classification,h.reason,h.sample_key,h.raw,h.attempt_id,h.round_id,h.case_id,h.export_id,h.export_kind,si.raw info_raw,task3_halos_row_current(h.id) halos_current,
+ internal_final:string|null;internal_version_state:string|null;open_series:boolean;active_release:boolean;halos_current:boolean;resampling:boolean};
+const SOURCE_SQL=`SELECT (n.original_round_id IS NOT NULL) resampling,h.id row_id,h.import_id,i.state import_state,h.classification,h.reason,h.sample_key,h.raw,h.attempt_id,h.round_id,h.case_id,h.export_id,h.export_kind,si.raw info_raw,task3_halos_row_current(h.id) halos_current,
  a.state attempt_state,a.attempt_number,a.printed_sample_id,EXISTS(SELECT 1 FROM attempt_event e WHERE e.attempt_id=a.id AND e.event_type='NO_CALL_SELECTED') no_call,
  COALESCE((SELECT x.event_type='HOLD_SET' FROM attempt_event x WHERE x.attempt_id=a.id AND x.event_type IN ('HOLD_SET','HOLD_RELEASED') ORDER BY x.sequence DESC LIMIT 1),false) on_hold,
  l.ln,n.ln_halos,ci.hn,c.registration_origin,c.current_round_id,(SELECT s.unit_id FROM case_unit_scope s WHERE s.case_id=c.id ORDER BY s.unit_id LIMIT 1) unit_id,
@@ -121,8 +122,11 @@ export async function prepareReport(db:Queryable,user:Staff,deps:ReportDeps,inpu
  if(pet&&(!s.hn||pet.hn.replace(/^0+/,'')!==s.hn.replace(/^0+/,'')))h('HN_SOURCES_DISAGREE');
  const specimenAt=s.pet_parsed?.specimenAt??pet?.specimenAt??(eqa?eqa.collection_date+'T12:00:00+07:00':undefined),receivedAt=s.pet_parsed?.receivedAt??pet?.receivedAt??(eqa?.received_at?new Date(eqa.received_at).toISOString():undefined);
  if(!specimenAt||!receivedAt)h('PET_CLOCKS_REQUIRED');
- const req=await roundRequest(db,s.round_id),collectionDay=specimenAt?bangkokDay(specimenAt):null;
- if(collectionDay&&(req.dates.length!==1||req.dates[0]!==collectionDay))h('COLLECTION_DATE_SOURCES_DISAGREE',{raw:req.dates.join(',')});
+ const req=await roundRequest(db,s.round_id),petDay=specimenAt?bangkokDay(specimenAt):null;
+ // Owner 2026-12-11: a Re-Sampling round (R) reports the newest collection date among its sources; a date carried over from the
+ // first collection is not a disagreement. Every other round still needs all sources to agree.
+ const collectionDay=petDay&&s.resampling?[petDay,...req.dates].sort().at(-1)!:petDay;
+ if(petDay&&!s.resampling&&(req.dates.length!==1||req.dates[0]!==petDay))h('COLLECTION_DATE_SOURCES_DISAGREE',{raw:req.dates.join(',')});
  const info=s.info_raw?rowValues(s.info_raw,SAMPLEINFO_HEADERS):null;
  if(!info)h('SAMPLEINFO_ROW_MISSING');
  // Template: from the request (ANC / Sample Detail). An override needs an authorised person and a reason, and is recorded.
