@@ -1,12 +1,15 @@
 import {formatBe} from '../domain/thai-date';
 
 // ฉลากกล่อง (Owner 2026-12-03): not tied to any item or lot. "จำนวนทั้งหมด" N prints halves 1/N … N/N on the same 50 × 20 mm
-// sticker split in two as the LN Halos tube label, each with the print date as "วันที่รับ". Nothing is stored.
+// sticker split in two as the LN Halos tube label, each with "วันที่รับ" (the chosen day, today by default). Nothing is stored.
 export const BOX_LABEL_MAX=200;
 export const isBoxLabelTotal=(total:number)=>Number.isInteger(total)&&total>=1&&total<=BOX_LABEL_MAX;
+// Owner 2026-12-14: the person chooses "วันที่รับ" (today by default); any real calendar day.
+export const isBoxLabelDate=(day:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;const d=new Date(`${day}T00:00:00Z`);return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===day;};
 
 export function buildBoxLabelsHtml(total:number,printIsoDate:string){
  if(!isBoxLabelTotal(total))throw new Error('STOCK_BOX_LABEL_TOTAL_INVALID');
+ if(!isBoxLabelDate(printIsoDate))throw new Error('STOCK_BOX_LABEL_DATE_INVALID');
  const date=formatBe(printIsoDate);
  const half=(n:number,side:'left'|'right')=>`<div class="half ${side}">${n<=total?`<div class="count">${n}/${total}</div><div class="date">วันที่รับ: ${date}</div>`:''}</div><!--/half-->`;
  const body=Array.from({length:Math.ceil(total/2)},(_,i)=>`<div class="sticker">${half(2*i+1,'left')}${half(2*i+2,'right')}</div>`).join('');

@@ -51,6 +51,16 @@ describe('GET /api/stock/box-labels',()=>{
    expect(calls.protect).toHaveBeenCalledWith(expect.anything(),'stock.write',{},'write');
   }finally{vi.useRealTimers();}
  });
+ it('prints the chosen date received (Owner 2026-12-14); an empty date means today',async()=>{
+  const r=await get('?total=2&date=2026-11-28');expect(r.status).toBe(200);const html=await r.text();
+  expect(halves(html)).toEqual(['1/2 วันที่รับ: 28/11/2569','2/2 วันที่รับ: 28/11/2569']);
+  vi.useFakeTimers();vi.setSystemTime(new Date('2026-12-14T03:00:00Z'));
+  try{expect(await (await get('?total=1&date=')).text()).toContain('14/12/2569');}finally{vi.useRealTimers();}
+ });
+ it('refuses a date that is not a real calendar day',async()=>{
+  for(const q of ['?total=2&date=2026-02-30','?total=2&date=28/11/2569','?total=2&date=2026-13-01','?total=2&date=abc']){const r=await get(q);expect(r.status,q).toBe(422);expect(await r.text(),q).toContain('STOCK_BOX_LABEL_DATE_INVALID');}
+  expect(()=>buildBoxLabelsHtml(2,'2026-02-30')).toThrow('STOCK_BOX_LABEL_DATE_INVALID');
+ });
  it('refuses a missing or out-of-range total',async()=>{for(const q of ['','?total=0','?total=201','?total=abc','?total=2.5'])expect((await get(q)).status,q).toBe(422);});
  it('refuses a caller without stock rights',async()=>{calls.protect.mockRejectedValue(new Error('FORBIDDEN'));expect((await get('?total=2')).status).toBe(403);});
  it('keeps the app page policy off this document, so its own style applies',()=>{
