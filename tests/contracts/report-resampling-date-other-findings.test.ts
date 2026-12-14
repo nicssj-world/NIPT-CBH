@@ -4,6 +4,7 @@ import path from 'node:path';
 import {task3Fixture,halosWorkbook,approveInterpretation,recordPaperRequest,masters} from '../helpers/task3';
 import {previewHalosImport,decideHalosImport} from '../../packages/readygen/halos-import';
 import {reportCandidate} from '../../packages/readygen/reports';
+import {ancCaseResults} from '../../packages/results/service';
 
 // Owner 2026-12-11:
 // - A Re-Sampling (R) round reports the newest collection date; the first collection's date left on the round is not a disagreement.
@@ -31,6 +32,13 @@ it.skipIf(!hasMaster)('R round uses the newest collection date; HT8 and Refund d
   expect(rc.holds).toEqual([]);
   expect(rc.values).toMatchObject({collectDate_cbh:'21-Oct-2026',qc:'PASS',trisomy21_ra:'Low Risk',trisomy18_ra:'Low Risk',trisomy13_ra:'Low Risk'});
   expect(rc.sources.collectionDay).toBe('2026-10-21');
+  // The result viewer shows the R round's newest collection date, as the report prints it, whichever source holds it.
+  const shown=async(c:typeof r)=>(await f.run(t=>ancCaseResults(t,f.u.certifier,c.caseId))).rounds.find(x=>x.id===c.roundId)!.collectionDate;
+  const own=async(c:typeof r)=>(await f.db.query<{d:string}>('SELECT collection_date::text d FROM specimen_round WHERE id=$1',[c.roundId])).rows[0].d;
+  expect(await shown(r)).toBe('2026-10-21');
+  // Not an R round: the round's own date, never a disagreeing source's.
+  expect(await shown(n)).toBe(await own(n));
+  expect(await shown(n)).not.toBe('2026-10-18');
   // Not an R round: disagreeing collection dates still hold. Disease/CNV findings themselves do not.
   const nc=await f.run(t=>reportCandidate(t,f.u.certifier,deps,{rowId:rowOf(n.printed)}));
   expect(nc.holds.map(h=>h.code)).toEqual(['COLLECTION_DATE_SOURCES_DISAGREE']);
@@ -45,5 +53,9 @@ it.skipIf(!hasMaster)('R round uses the newest collection date; HT8 and Refund d
   expect(old.holds.map(h=>h.code)).toEqual(['RULESET_VERSION_MISMATCH']);
   await approveInterpretation(f,{...OLD,interpretationApproved:true,singletonApprovedProduct:'HNZ0011'} as never);
   expect((await f.run(t=>reportCandidate(t,f.u.certifier,deps,{rowId:rowOf(r.printed)}))).holds).toEqual([]);
+  // A newer date recorded by another source than the PET's: the viewer and the report both take it.
+  await f.db.query("INSERT INTO p2_collection_fact(case_id,round_id,source,collection_date,actor_id,reason) VALUES($1,$2,'LAB_PAPER',$3,$4,'SYNTHETIC_CAPTURE')",[r.caseId,r.roundId,'2026-10-23',f.u.staff.id]);
+  expect(await shown(r)).toBe('2026-10-23');
+  expect((await f.run(t=>reportCandidate(t,f.u.certifier,deps,{rowId:rowOf(r.printed)}))).sources.collectionDay).toBe('2026-10-23');
  }finally{await f.close();}
 },600_000);

@@ -890,7 +890,13 @@ export async function ancCaseResults(db:Queryable,user:Staff,caseId:string){
  const c=(await db.query<{id:string;current_round_id:string;registration_origin:string;unit_id:string|null}>('SELECT c.id,c.current_round_id,c.registration_origin,(SELECT s.unit_id FROM case_unit_scope s WHERE s.case_id=c.id ORDER BY s.unit_id LIMIT 1) unit_id FROM nipt_case c WHERE c.id=$1',[uuid.parse(caseId)])).rows[0];
  if(!c||!authorize(user,'result.read.released',{unitId:c.unit_id??undefined,origin:c.registration_origin as 'ANC'},'read'))throw new LabError('NOT_FOUND',404);
  const [rounds,redraws,releases]=await Promise.all([
-  db.query<{id:string;round_number:number;state:string;collection_date:string|null}>('SELECT id,round_number,state,collection_date::text FROM specimen_round_current WHERE case_id=$1 ORDER BY round_number DESC',[c.id]),
+  // Owner 2026-12-11: a Re-Sampling (R) round shows the newest collection date among its sources, as its report prints it; the
+  // first collection's date carried on the R round is not the date. Every other round shows the round's own date.
+  db.query<{id:string;round_number:number;state:string;collection_date:string|null}>(`SELECT r.id,r.round_number,r.state,
+   (CASE WHEN EXISTS(SELECT 1 FROM specimen_lab_number n WHERE n.round_id=r.id AND n.original_round_id IS NOT NULL)
+    THEN GREATEST(r.collection_date,(SELECT max(y.d) FROM (SELECT DISTINCT ON(f.source) f.collection_date d FROM p2_collection_fact f WHERE f.round_id=r.id ORDER BY f.source,f.sequence DESC) y))
+    ELSE r.collection_date END)::text collection_date
+   FROM specimen_round_current r WHERE r.case_id=$1 ORDER BY r.round_number DESC`,[c.id]),
   db.query<{source_round_id:string;reason_code:string;state:string;requested_at:Date}>("SELECT source_round_id,reason_code,state,requested_at FROM redraw_request WHERE case_id=$1 AND state IN ('Requested','Completed')",[c.id]),
   db.query<{id:string;version_id:string;round_id:string;kind:string;state:string;certified_at:Date;revised:boolean;parsed:Parsed}>("SELECT r.id,r.version_id,r.round_id,r.kind,r.state,r.certified_at,v.supersedes_id IS NOT NULL revised,v.parsed FROM result_release r JOIN result_report_version v ON v.id=r.version_id WHERE r.case_id=$1 AND r.state IN ('Active','Superseded','Voided') ORDER BY r.certified_at DESC",[c.id])]);
  await db.query("INSERT INTO result_access_log(actor_id,case_id,purpose) VALUES($1,$2,'ANC_RESULT_LIST')",[user.id,c.id]);
