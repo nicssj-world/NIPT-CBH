@@ -27,7 +27,7 @@ const who=(r:BoardRow)=><><span className="mono">{r.ln??"—"}</span>{r.lnHalos&
 const source=(r:BoardRow)=><>{r.source==="HALOS"?"HALOS":"ReadyGen"}{r.template&&<div className="help">{TEMPLATE_TEXT[r.template]??r.template}</div>}{r.sampleId&&<div className="help mono">{r.sampleId}</div>}</>;
 
 const HIS_IN_PROGRESS=["QUEUED","SENDING","RETRY"];
-export function ReleaseBoard({tab,onTab,refreshKey=0,sentExtras,scope="PATIENT"}:{tab:BoardTab;onTab:(t:BoardTab)=>void;refreshKey?:number;sentExtras?:ReactNode;scope?:"PATIENT"|"EQA"}){
+export function ReleaseBoard({tab,onTab,refreshKey=0,sentExtras}:{tab:BoardTab;onTab:(t:BoardTab)=>void;refreshKey?:number;sentExtras?:ReactNode}){
  const [q,setQ]=useState(""),[term,setTerm]=useState(""),[page,setPage]=useState(1),[pageSize,setPageSize]=useState(50);
  const [data,setData]=useState<Board|null>(null),[counts,setCounts]=useState<Board["counts"]|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [selected,setSelected]=useState<Set<string>>(new Set()),[ticks,setTicks]=useState({reviewConfirmed:false,abnormalAcknowledged:false});
@@ -37,8 +37,8 @@ export function ReleaseBoard({tab,onTab,refreshKey=0,sentExtras,scope="PATIENT"}
  const [noteRow,setNoteRow]=useState<BoardRow|null>(null);
  const seq=useRef(0),sendKey=useRef<{sig:string;key:string}|null>(null);
  const load=useCallback(async(silent=false)=>{const n=++seq.current;if(!silent)setLoading(true);
-  try{const d=await labApi<Board>("/api/p5/results",{action:"board",tab,page,pageSize,scope,...(term?{q:term}:{})});if(n===seq.current){setData(d);setCounts(d.counts);setError("");}}
-  catch(e){if(n===seq.current){if(!silent)setData(null);setError(failureText(e));}}finally{if(n===seq.current)setLoading(false);}},[tab,page,pageSize,term,scope]);
+  try{const d=await labApi<Board>("/api/p5/results",{action:"board",tab,page,pageSize,...(term?{q:term}:{})});if(n===seq.current){setData(d);setCounts(d.counts);setError("");}}
+  catch(e){if(n===seq.current){if(!silent)setData(null);setError(failureText(e));}}finally{if(n===seq.current)setLoading(false);}},[tab,page,pageSize,term]);
  // Owner 2026-11-12: the HIS file is written by the Worker after "ส่ง HIS", so a row stays "กำลังส่ง HIS" for a while. While any row on this page is
  // still in progress the board refreshes by itself (quietly, every 3 s, for at most 15 minutes) and shows how many of them are done.
  const [track,setTrack]=useState<{ids:string[];startedAt:number}|null>(null),[gaveUp,setGaveUp]=useState(false);
@@ -84,7 +84,7 @@ export function ReleaseBoard({tab,onTab,refreshKey=0,sentExtras,scope="PATIENT"}
  const empty=q?"ไม่พบรายการที่ตรงกับคำค้น":tab==="ACTION"?"ไม่มีรายการที่ต้องจัดการ":tab==="READY"?"ไม่มีผลที่รออนุมัติและส่ง HIS":"ยังไม่มีผลที่ส่งแล้ว";
  const cols=tab==="READY"||tab==="ACTION"?7:6;
  return <section className="panel release-board" aria-labelledby="board-h">
-  <h2 id="board-h">{scope==="EQA"?"รับรองรายงาน EQA":"ผลตรวจ NIPT"}</h2>
+  <h2 id="board-h">ผลตรวจ NIPT</h2>
   <form className="search-form" role="search" aria-label="ค้นหารายการผลตรวจ" onSubmit={e=>e.preventDefault()}>
    <div className="field"><label htmlFor="board-q">ค้นหา LN / HN / LN Halos / รหัสตัวอย่าง</label><input id="board-q" type="search" autoComplete="off" maxLength={40} value={q} onChange={e=>{setQ(e.target.value);clearSelection();}}/></div>
    {q&&<button type="button" className="button secondary" onClick={()=>{setQ("");clearSelection();}}>ล้างคำค้น</button>}

@@ -38,7 +38,7 @@ export function Task3Panel({d,versionId,reload}:{d:Task3Detail;versionId:string;
   </dl>}
   {d.fallback&&<dl className="compact-facts plan-dl t3-facts"><div><dt>ออกผลช่วงระบบขัดข้อง</dt><dd>{d.fallback.outageReference}{d.fallback.outageStartedAt&&<> · {bkk(d.fallback.outageStartedAt)} – {d.fallback.outageEndedAt?bkk(d.fallback.outageEndedAt):"…"}</>}<div className="help">บันทึกโดย {d.fallback.recordedBy} · {bkk(d.fallback.recordedAt)}{d.fallback.note?` · ${d.fallback.note}`:""}</div></dd></div></dl>}
 
-  <div className="stack t3-block">
+  {d.hisDelivery?.code!=="NOT_APPLICABLE"&&<div className="stack t3-block">
    <h3>สถานะใน HIS</h3>
    <HisDeliveryBadge status={d.hisDelivery}/>
    {active?<div className="stack"><p><span className="badge info">มีผลใน HIS แล้ว</span> {EFFECT[active.effect]??active.effect}</p>
@@ -51,7 +51,7 @@ export function Task3Panel({d,versionId,reload}:{d:Task3Detail;versionId:string;
      <div className="field"><label htmlFor="t3-attest-note">หมายเหตุ (ไม่บังคับ)</label><input id="t3-attest-note" value={attestNote} maxLength={500} onChange={e=>setAttestNote(e.target.value)}/></div>
      <div className="action-bar"><button type="button" className="button secondary" disabled={!!busy||!attest} onClick={()=>run("attestHis",{confirmed:true,sameConfirmed:true,...(attestNote.trim()?{note:attestNote.trim()}:{})},"บันทึก “มีผลใน HIS แล้ว” — จะไม่ส่งผลนี้เข้า HIS")}>บันทึก</button></div></div>
     :<p className="help">ยังไม่มีการบันทึก — เมื่อกด “ส่ง HIS” ระบบจะส่งเข้า HIS ตามขั้นตอนปกติ</p>}
-  </div>
+  </div>}
 
   {d.can.recordFallback&&<details className="t3-block"><summary>บันทึกว่า PDF นี้ออกจาก ReadyGen ช่วงระบบ NIPT-CBH ขัดข้อง</summary>
    <div className="stack">

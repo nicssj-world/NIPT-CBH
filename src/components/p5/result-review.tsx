@@ -57,10 +57,12 @@ export function ResultReview({id,canMaintain=false}:{id:string;canMaintain?:bool
   ...d.gates.map(g=>({at:g.created_at,text:`ประเมิน ${g.gate} (${g.purpose==="CERTIFY_ATTEMPT"?"ขณะกดรับรอง":"ตรวจความพร้อม"}) → ${g.outcome==="RELEASE_HOLD"?"ผ่านเงื่อนไขแต่ระงับการปล่อยผล":g.outcome==="BLOCKED"?"ถูกบล็อก":"รอรับรอง"}`,who:g.actor})),
   ...d.reviews.map(r=>({at:r.created_at,text:`ตรวจทานค่ากับ PDF${r.abnormal_acknowledged?" · รับทราบผลผิดปกติ":""}${r.note?" · "+r.note:""}`,who:r.reviewer}))].sort((a,b)=>a.at.localeCompare(b.at));
 
+ // An EQA report is finished once it is issued: no approval and no HIS (Owner 2026-12-15).
+ const eqa=d.hisDelivery?.code==="NOT_APPLICABLE",eqaIssued=eqa&&v.state==="PendingCertification";
  return <>
-  <p><Link href="/results">← คิวตรวจทานผล</Link></p>
+  <p>{eqa?<Link href="/quality-control">← ทะเบียน EQA</Link>:<Link href="/results">← คิวตรวจทานผล</Link>}</p>
   <header className="page-header"><div><h1>ตรวจทานผล</h1><p className="muted p5-file">{d.intake.member_name??d.intake.relative_path??d.intake.original_name}</p></div>
-   <div className="p5-head-status"><Status tone={STATE_TONE[d.historicalReported?"HistoricalReported":v.state]}>{STATE_TEXT[d.historicalReported?"HistoricalReported":v.state]??v.state}</Status><span className="badge">{KIND_TEXT[v.templateKind]}</span>{p.abnormal&&<span className="badge danger">ผิดปกติ</span>}{v.supersedesId&&<span className="badge warning">ฉบับแก้ไข</span>}</div></header>
+   <div className="p5-head-status"><Status tone={eqaIssued?"good":STATE_TONE[d.historicalReported?"HistoricalReported":v.state]}>{eqaIssued?"ออกรายงานแล้ว":STATE_TEXT[d.historicalReported?"HistoricalReported":v.state]??v.state}</Status><span className="badge">{KIND_TEXT[v.templateKind]}</span>{p.abnormal&&<span className="badge danger">ผิดปกติ</span>}{v.supersedesId&&<span className="badge warning">ฉบับแก้ไข</span>}</div></header>
   <div aria-live="polite">{notice&&<p className={`notice ${noticeTone}`} role="status">{notice}</p>}{error&&<p className="notice" role="alert">{error}</p>}</div>
   <ArchiveStatus versionId={v.id}/>
   <div className="p5-review">
@@ -150,7 +152,7 @@ export function ResultReview({id,canMaintain=false}:{id:string;canMaintain?:bool
     </section>}
 
     <Task3Panel d={d} versionId={v.id} reload={load}/>
-    {d.operational&&v.state!=="CertifiedReleased"&&<section className="panel" aria-labelledby="waiting-his-h" role="status"><h2 id="waiting-his-h">การส่งผลให้ ANC</h2><p>ANC จะเห็นผลหลังกด “ส่ง HIS” เท่านั้น — ส่งผ่านหน้า <Link href="/results">ผลตรวจ NIPT</Link> หรือ <Link href="/quality-control">Quality Control</Link> (รายงาน EQA) › รออนุมัติผลและส่ง HIS</p></section>}
+    {d.operational&&!eqa&&v.state!=="CertifiedReleased"&&<section className="panel" aria-labelledby="waiting-his-h" role="status"><h2 id="waiting-his-h">การส่งผลให้ ANC</h2><p>ANC จะเห็นผลหลังกด “ส่ง HIS” เท่านั้น — ส่งผ่านหน้า <Link href="/results">ผลตรวจ NIPT</Link> › รออนุมัติผลและส่ง HIS</p></section>}
     {d.can.review&&<section className="panel" aria-labelledby="review-h">
      <h2 id="review-h">ตรวจทานค่ากับ PDF</h2>
      <form className="stack" onSubmit={e=>{e.preventDefault();void act("review",{valuesMatchPdf:true,abnormalAcknowledged:ack,...(note?{note}:{})},"บันทึกการตรวจทานแล้ว").then(r=>{if(r){setValuesOk(false);setAck(false);setNote("");}});}}>

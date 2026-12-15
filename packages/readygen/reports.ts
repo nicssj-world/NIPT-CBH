@@ -340,7 +340,7 @@ async function benchRevisionFor(db:Queryable,attemptId:string){
 
 // ---------- LAB worklist, batch ZIP and final file reads ----------
 export type WorklistStatus='READY'|'HOLD'|'FINAL'|'RELEASED'|'NOT_REPORTABLE';
-const worklistSchema=z.strictObject({q:z.string().trim().max(40).default(''),status:z.enum(['ALL','READY','HOLD','FINAL','RELEASED','NOT_REPORTABLE']).default('ALL'),page:z.number().int().min(1).max(1000).default(1),pageSize:z.number().int().min(10).max(100).default(50),scope:z.enum(['PATIENT','EQA']).default('PATIENT')});   // owner 2026-11-03: EQA rows are worked in Quality Control only
+const worklistSchema=z.strictObject({q:z.string().trim().max(40).default(''),status:z.enum(['ALL','PENDING','READY','HOLD','FINAL','RELEASED','NOT_REPORTABLE']).default('ALL'),page:z.number().int().min(1).max(1000).default(1),pageSize:z.number().int().min(10).max(100).default(50),scope:z.enum(['PATIENT','EQA']).default('PATIENT')});   // owner 2026-11-03: EQA rows are worked in Quality Control only
 /** Rows of confirmed HALOS imports with what to do next. Search by LN, HN, LN Halos or the HALOS sample ID. */
 export async function reportWorklist(db:Queryable,user:Staff,deps:ReportDeps,input:unknown){
  await assertSession(db,user);need(user,'result.review','read');
@@ -363,8 +363,8 @@ export async function worklistAll(db:Queryable,user:Staff,deps:ReportDeps,d:{q:s
    LEFT JOIN p2_case_identity ci ON ci.case_id=h.case_id LEFT JOIN nipt_case c ON c.id=h.case_id
    LEFT JOIN LATERAL (SELECT * FROM internal_report r WHERE r.halos_row_id=h.id ORDER BY r.created_at DESC LIMIT 1) ir ON true
    LEFT JOIN result_report_version v ON v.id=ir.version_id LEFT JOIN result_release rel ON rel.version_id=v.id AND rel.state='Active'
-   WHERE h.sheet='result' AND NOT EXISTS(SELECT 1 FROM halos_row_dismissal x WHERE x.row_id=h.id) AND ($1='' OR l.ln LIKE $1||'%' OR ltrim(ci.hn,'0') LIKE ltrim($1,'0')||'%' OR h.sample_key ILIKE '%'||$1||'%' OR n.ln_halos ILIKE '%'||$1||'%')
-   ORDER BY i.uploaded_at DESC,h.row_number LIMIT $2`,[q,limit+1])).rows;
+   WHERE h.sheet='result' AND (h.case_id IS NOT NULL AND EXISTS(SELECT 1 FROM eqa_case q WHERE q.case_id=h.case_id))=$3 AND NOT EXISTS(SELECT 1 FROM halos_row_dismissal x WHERE x.row_id=h.id) AND ($1='' OR l.ln LIKE $1||'%' OR ltrim(ci.hn,'0') LIKE ltrim($1,'0')||'%' OR h.sample_key ILIKE '%'||$1||'%' OR n.ln_halos ILIKE '%'||$1||'%')
+   ORDER BY i.uploaded_at DESC,h.row_number LIMIT $2`,[q,limit+1,d.scope==='EQA'])).rows;
  const truncated=fetched.length>limit,rows=fetched.slice(0,limit).filter(r=>r.is_eqa===(d.scope==='EQA')&&(!r.case_id||caseVisible(user,{unit_id:r.unit_id,registration_origin:r.registration_origin??'ANC'})));
  const delivery=await readHisDeliveryStatuses(db,rows.flatMap(r=>r.version_id?[r.version_id]:[]));
  const out:WorklistRow[]=[];
@@ -374,7 +374,7 @@ export async function worklistAll(db:Queryable,user:Staff,deps:ReportDeps,d:{q:s
   else if(r.release_id)status='RELEASED';
   else if(r.internal_state==='Final')status='FINAL';
   else{const p=await prepareReport(db,user,deps,{rowId:r.row_id}).catch(e=>{if(e instanceof LabError)return null;throw e;});holds=p?.holds??[{code:'ROW_NOT_AVAILABLE'}];template=p?.template??null;status=holds.length?'HOLD':'READY';}
-  if(d.status!=='ALL'&&d.status!==status)continue;
+  if(d.status==='PENDING'?status!=='READY'&&status!=='HOLD':d.status!=='ALL'&&d.status!==status)continue;   // PENDING = no report yet
   out.push({rowId:r.row_id,sampleId:r.sample_key,classification:r.classification,reason:r.reason,status,holds,template,caseId:r.case_id,roundId:r.round_id,attemptId:r.attempt_id,
    ln:r.ln,lnHalos:r.ln_halos,hn:r.hn,importId:r.import_id,importName:r.import_name,importedAt:r.uploaded_at,chip:r.chip_id,
    internalReportId:r.internal_id,internalState:r.internal_state,downloadName:r.download_name,versionId:r.version_id,versionState:r.version_state,rowVersion:r.row_version,releaseId:r.release_id,hisAttested:r.attested,hisDelivery:r.version_id?delivery.get(r.version_id):undefined});

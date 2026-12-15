@@ -56,7 +56,6 @@ export const HOLD_TEXT:Record<string,string>={
 export const holdText=(h:Hold)=>`${HOLD_TEXT[h.code]??h.code}${h.raw&&!HOLD_TEXT[h.code]?.includes(h.raw)?` (${h.raw})`:""}`;
 const STATUS_TEXT:Record<Row["status"],string>={READY:"พร้อมออกรายงาน",HOLD:"ระงับ",FINAL:"ออกรายงานแล้ว — รอตรวจรับ",RELEASED:"ส่งผลแล้ว",NOT_REPORTABLE:"ไม่ใช่รายการออกรายงาน"};
 const STATUS_TONE:Record<Row["status"],string>={READY:"good",HOLD:"warning",FINAL:"info",RELEASED:"good",NOT_REPORTABLE:""};
-const TABS:[string,string][]=[["ALL","ทั้งหมด"],["READY","พร้อมออกรายงาน"],["HOLD","ระงับ"],["FINAL","รอตรวจรับ"],["RELEASED","ส่งผลแล้ว"],["NOT_REPORTABLE","ไม่ใช่ผู้ป่วย"]];
 const Status=({tone,children}:{tone?:string;children:React.ReactNode})=><span className={`status ${tone??""}`}>{children}</span>;
 
 function HalosImport({onConfirmed,onPrepare,refreshKey,confirmedImportId}:{onConfirmed:()=>void;onPrepare:(rows:Row[],pending:PendingImport)=>void;refreshKey:number;confirmedImportId:string}){
@@ -145,7 +144,7 @@ function SignerPicker({role,label,value,onChange,id}:{role:"REPORTED"|"APPROVED"
   <p id={id+"-help"} className="help">{error||(chosen?(chosen.basis==="SELF"?"ลงนามด้วยลายเซ็นของท่านเอง":chosen.basis==="ADMIN_OPERATOR"?"ผู้ดูแลระบบใช้ลายเซ็นที่ยืนยันแล้ว — ระบบบันทึกว่าท่านเป็นผู้ออกรายงาน":chosen.basis==="ADMIN_SIGNATURE"?"ใช้ลายเซ็นของผู้ดูแลระบบที่ยืนยันแล้ว — ระบบบันทึกว่าท่านเป็นผู้ออกรายงาน":"ใช้ลายเซ็นตามการมอบสิทธิ์ของเจ้าของลายเซ็น — ระบบบันทึกว่าท่านเป็นผู้ออกรายงาน"):"แสดงเฉพาะผู้ลงนามที่มีโปรไฟล์ผ่านการตรวจและมีสิทธิ์ในบทบาทนี้")}</p></div>;
 }
 
-function ReportDialog({rows,pendingImport,onClose,onDone,onQueued}:{rows:Row[];pendingImport?:PendingImport|null;onClose:()=>void;onDone:()=>void;onQueued:(batchId:string,importId:string|null)=>void}){
+function ReportDialog({eqa,rows,pendingImport,onClose,onDone,onQueued}:{eqa:boolean;rows:Row[];pendingImport?:PendingImport|null;onClose:()=>void;onDone:()=>void;onQueued:(batchId:string,importId:string|null)=>void}){
  const single=rows.length===1?rows[0]:null;
  const [cand,setCand]=useState<Candidate|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState("");
  const [reportedBy,setReportedBy]=useState(""),[approvedBy,setApprovedBy]=useState(""),[override,setOverride]=useState<""|"Singleton"|"Twins">(""),[overrideReason,setOverrideReason]=useState("");
@@ -213,13 +212,13 @@ function ReportDialog({rows,pendingImport,onClose,onDone,onQueued}:{rows:Row[];p
     <label className="check-label"><input type="checkbox" checked={replace} onChange={e=>setReplace(e.target.checked)}/> <strong>ออกผลใหม่แทนผลเดิม</strong></label>
     <p className="help">รายการที่ส่งผลไปแล้ว: ผลเดิมจะถูกลบออกจากระบบทันทีที่ออกรายงานใหม่ แล้วผลใหม่ไปที่ “รออนุมัติผลและส่ง HIS” เพื่อส่งตามปกติ</p>
    </fieldset>}
-   <fieldset className="stack"><legend>ยืนยันออกรายงานและนำเข้า “รออนุมัติผลและส่ง HIS”</legend>
+   <fieldset className="stack"><legend>{eqa?"ยืนยันออกรายงาน EQA":"ยืนยันออกรายงานและนำเข้า “รออนุมัติผลและส่ง HIS”"}</legend>
     <label className="check-label"><input type="checkbox" checked={confirm.content} onChange={e=>setConfirm(c=>({...c,content:e.target.checked}))}/> ตรวจผลแปล การจับคู่ผู้ป่วย รอบตัวอย่าง และข้อมูลที่เปิดเผยในรายงานของรายการที่เลือกแล้ว</label>
     {anyAbnormal&&<label className="check-label"><input type="checkbox" checked={confirm.abnormal} onChange={e=>setConfirm(c=>({...c,abnormal:e.target.checked}))}/> รับทราบผลผิดปกติของรายการที่เลือก (High Risk / Detected)</label>}
-    <p className="help">เมื่อยืนยัน ระบบสร้าง PDF ผูกผลกับผู้ป่วย แล้วนำรายการไปที่ “รออนุมัติผลและส่ง HIS” — ผลยังไม่ถูกส่ง HIS และ ANC ยังไม่เห็น จนกว่าจะกด “ส่ง HIS” ในรายการผลตรวจ รายการที่ยังไม่พร้อมจะถูกพักพร้อมเหตุผล</p>
+    <p className="help">{eqa?"เมื่อยืนยัน ระบบสร้าง PDF ให้ดูและดาวน์โหลดในทะเบียน EQA ไม่ต้องอนุมัติและไม่ส่ง HIS รายการที่ยังไม่พร้อมจะถูกพักพร้อมเหตุผล":"เมื่อยืนยัน ระบบสร้าง PDF ผูกผลกับผู้ป่วย แล้วนำรายการไปที่ “รออนุมัติผลและส่ง HIS” — ผลยังไม่ถูกส่ง HIS และ ANC ยังไม่เห็น จนกว่าจะกด “ส่ง HIS” ในรายการผลตรวจ รายการที่ยังไม่พร้อมจะถูกพักพร้อมเหตุผล"}</p>
    </fieldset>
    <div className="action-bar"><button type="button" className="button secondary" onClick={onClose} disabled={!!busy}>ยกเลิก</button>
-    <button type="button" className="button" disabled={!!busy||!canSubmit} onClick={finalize}>{busy==="final"?"กำลังเข้าคิวออกรายงาน…":"ยืนยันและออกรายงาน (ไป รออนุมัติผลและส่ง HIS)"}</button></div>
+    <button type="button" className="button" disabled={!!busy||!canSubmit} onClick={finalize}>{busy==="final"?"กำลังเข้าคิวออกรายงาน…":eqa?"ยืนยันและออกรายงาน":"ยืนยันและออกรายงาน (ไป รออนุมัติผลและส่ง HIS)"}</button></div>
    {!canSubmit&&!busy&&<p className="help">{!reportedBy||!approvedBy?"เลือก Reported by และ Approved by ก่อน":single&&cand&&!candidateReady(cand)?"รายการนี้ถูกระงับ — แก้ที่ต้นเหตุตามรายการด้านบน":release&&!releaseReady?"ยืนยันการตรวจรายการที่เลือกก่อนออกรายงาน":""}</p>}
    </>
   </div>
@@ -227,38 +226,38 @@ function ReportDialog({rows,pendingImport,onClose,onDone,onQueued}:{rows:Row[];p
  </Dialog>;
 }
 
-/** scope="EQA" is the Quality Control view: the same report worklist, only for EQA specimens (they are not shown on the Results page), without the HALOS import. */
+/** scope="EQA" is the Quality Control view: only the EQA specimens that have no report yet (ready or held), without the HALOS import. An issued EQA report is
+ *  finished (no approval, no HIS) and is opened from the EQA registry, so with nothing left to issue this panel is not shown at all. */
 export function NativeReports({canImport,scope="PATIENT",onReported}:{canImport:boolean;scope?:"PATIENT"|"EQA";onReported?:()=>void}){
  // On the Results page (PATIENT) the results board lists everything that is held or waiting; this worklist only shows what is READY to report
- // (HALOS rows that are not a report yet appear on no board tab). The EQA/Quality Control view keeps the full worklist.
- const readyOnly=scope==="PATIENT";
- const [q,setQ]=useState(""),[status,setStatus]=useState(readyOnly?"READY":"ALL"),[page,setPage]=useState(1),[pageSize,setPageSize]=useState(50);
+ // (HALOS rows that are not a report yet appear on no board tab). EQA has no board, so its held rows are listed here too.
+ const eqa=scope==="EQA",baseStatus=eqa?"PENDING":"READY";
+ const [q,setQ]=useState(""),[page,setPage]=useState(1),[pageSize,setPageSize]=useState(50);
  const [data,setData]=useState<Worklist|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState("");
  const [selected,setSelected]=useState<Set<string>>(new Set()),[dialog,setDialog]=useState<Row[]|null>(null),[pendingImport,setPendingImport]=useState<PendingImport|null>(null);
  // Owner 2026-11-11: the run in progress, and a counter that reloads every list of this panel (imported files, my runs, the worklist) when anything changes.
  const [activeBatchId,setActiveBatchId]=useState(''),[tick,setTick]=useState(0),[confirmedImportId,setConfirmedImportId]=useState('');
  const seq=useRef(0);
- const load=useCallback(async()=>{const n=++seq.current;setLoading(true);try{const d=await labApi<Worklist>(`/api/task3/reports?q=${encodeURIComponent(q)}&status=${status}&page=${page}&pageSize=${pageSize}&scope=${scope}`);if(n===seq.current){setData(d);setError("");}}
-  catch(e){if(n===seq.current)setError(failureText(e));}finally{if(n===seq.current)setLoading(false);}},[q,status,page,pageSize,scope]);
+ const load=useCallback(async()=>{const n=++seq.current;setLoading(true);try{const d=await labApi<Worklist>(`/api/task3/reports?q=${encodeURIComponent(q)}&status=${baseStatus}&page=${page}&pageSize=${pageSize}&scope=${scope}`);if(n===seq.current){setData(d);setError("");}}
+  catch(e){if(n===seq.current)setError(failureText(e));}finally{if(n===seq.current)setLoading(false);}},[q,baseStatus,page,pageSize,scope]);
  // Realtime search: typing filters after a short pause; no submit button needed.
  useEffect(()=>{const t=setTimeout(()=>{void load();},q?300:0);return()=>clearTimeout(t);},[load,q]);
  const ready=useMemo(()=>(data?.rows??[]).filter(r=>r.status==="READY"),[data]);
  const toggle=(id:string,on:boolean)=>setSelected(s=>{const n=new Set(s);if(on)n.add(id);else n.delete(id);return n;});
+ if(eqa&&!activeBatchId&&!dialog&&!q&&!error&&!data?.page.total)return null;
  return <section className="panel" aria-labelledby="native-h">
-  <h2 id="native-h">{scope==="EQA"?"รายงาน EQA จากผล HALOS":"รายงานจากผล HALOS"}</h2>
-  <p className="help t3-links">นำเข้าไฟล์ผลจาก HALOS แล้วออกรายงานตามแบบฟอร์มของโรงพยาบาล (FM-WI-T-BM-17-07 ครรภ์เดี่ยว / FM-WI-T-BM-17-08 ครรภ์แฝด) — หนึ่ง PDF ต่อผู้ป่วย ออกรายงานแล้วผลจะไป “รออนุมัติผลและส่ง HIS” ในรายการผลตรวจด้านล่าง ส่งผ่านขั้นตอนเดียวกับ PDF ภายนอก
-   {" "}· <Link href="/results/signers">ผู้ลงนามรายงาน</Link></p>
-  {activeBatchId&&<ReportRunCard batchId={activeBatchId} onComplete={()=>{setTick(n=>n+1);void load();onReported?.();}} onClose={()=>setActiveBatchId('')} onViewResults={()=>{onReported?.();document.getElementById('board-h')?.scrollIntoView({block:'start',behavior:'smooth'});}}/>}
+  <h2 id="native-h">{eqa?"EQA ที่ยังไม่ได้ออกรายงาน":"รายงานจากผล HALOS"}</h2>
+  {eqa?<p className="help">ออกรายงานแล้ว PDF จะอยู่ในตารางทะเบียน EQA ด้านบน ไม่ต้องอนุมัติและไม่ส่ง HIS</p>:<p className="help t3-links">นำเข้าไฟล์ผลจาก HALOS แล้วออกรายงานตามแบบฟอร์มของโรงพยาบาล (FM-WI-T-BM-17-07 ครรภ์เดี่ยว / FM-WI-T-BM-17-08 ครรภ์แฝด) — หนึ่ง PDF ต่อผู้ป่วย ออกรายงานแล้วผลจะไป “รออนุมัติผลและส่ง HIS” ในรายการผลตรวจด้านล่าง ส่งผ่านขั้นตอนเดียวกับ PDF ภายนอก
+   {" "}· <Link href="/results/signers">ผู้ลงนามรายงาน</Link></p>}
+  {activeBatchId&&<ReportRunCard eqa={eqa} batchId={activeBatchId} onComplete={()=>{setTick(n=>n+1);void load();onReported?.();}} onClose={()=>setActiveBatchId('')} onViewResults={()=>{onReported?.();document.getElementById('board-h')?.scrollIntoView({block:'start',behavior:'smooth'});}}/>}
   {canImport&&scope==="PATIENT"&&<section className="halos-step" aria-labelledby="halos-import-h"><h3 id="halos-import-h">นำเข้าไฟล์ผล HALOS</h3>
-   <HalosImport refreshKey={tick} confirmedImportId={confirmedImportId} onConfirmed={()=>{setStatus(readyOnly?"READY":"ALL");setPage(1);setSelected(new Set());setTick(n=>n+1);void load();}} onPrepare={(rows,pending)=>{setPendingImport(pending);setDialog(rows);}}/></section>}
-  <RecentReportBatches refreshKey={tick} activeBatchId={activeBatchId}/>
-  <h3 className="halos-step-title">{scope==="EQA"?"รายการออกรายงาน":"รายการที่พร้อมออกรายงาน"}</h3>
+   <HalosImport refreshKey={tick} confirmedImportId={confirmedImportId} onConfirmed={()=>{setPage(1);setSelected(new Set());setTick(n=>n+1);void load();}} onPrepare={(rows,pending)=>{setPendingImport(pending);setDialog(rows);}}/></section>}
+  {!eqa&&<RecentReportBatches refreshKey={tick} activeBatchId={activeBatchId}/>}
+  <h3 className="halos-step-title">{eqa?"รายการรอออกรายงาน":"รายการที่พร้อมออกรายงาน"}</h3>
   <form className="search-form t3-search" role="search" aria-label="ค้นหารายการออกรายงาน" onSubmit={e=>e.preventDefault()}>
    <div className="field"><label htmlFor="t3-q">ค้นหา LN / HN / LN Halos / รหัส HALOS</label><input id="t3-q" type="search" autoComplete="off" maxLength={40} value={q} onChange={e=>{setQ(e.target.value);setPage(1);setSelected(new Set());}}/></div>
    {q&&<button type="button" className="button secondary" onClick={()=>{setQ("");setPage(1);setSelected(new Set());}}>ล้างคำค้น</button>}
   </form>
-  {!readyOnly&&<div className="tabs result-status-filters" role="tablist" aria-label="สถานะการออกรายงาน">{TABS.map(([k,label])=><button key={k} type="button" role="tab" className="tab" aria-selected={status===k} onClick={()=>{setStatus(k);setPage(1);setSelected(new Set());}}>
-   {label}{k!=="ALL"&&data?.counts[k]!==undefined&&status==="ALL"?` (${data.counts[k]})`:""}</button>)}</div>}
   <div aria-live="polite">{loading&&<p className="help" role="status">กำลังโหลด…</p>}{error&&<div className="notice" role="alert">{error} <button type="button" className="button small secondary" onClick={()=>void load()}>ลองใหม่</button></div>}</div>
   {!error&&<div className="table-wrap" role="region" aria-label="รายการออกรายงานจากผล HALOS" tabIndex={0}>
    <table className="data-table t3-worklist"><thead><tr><th scope="col">{data?.canFinalize&&<label className="table-check-target"><input type="checkbox" aria-label="เลือกทุกรายการที่พร้อม" disabled={!ready.length} checked={ready.length>0&&ready.every(r=>selected.has(r.rowId))} onChange={e=>setSelected(e.target.checked?new Set(ready.map(r=>r.rowId)):new Set())}/></label>}</th>
@@ -272,9 +271,9 @@ export function NativeReports({canImport,scope="PATIENT",onReported}:{canImport:
      <td>{r.status==="READY"&&data.canFinalize?<button type="button" className="button small" onClick={()=>setDialog([r])}>ออกรายงาน</button>
       :r.status==="READY"||r.status==="HOLD"?<button type="button" className="button small secondary" onClick={()=>setDialog([r])}>{r.status==="HOLD"?"ดูเหตุผล":"ดูรายละเอียด"}</button>
       :r.versionId?<Link className="button small secondary" href={`/results/${r.versionId}`}>{r.status==="FINAL"?"ตรวจรับและส่งผล":"ดูผล"}</Link>:null}</td></tr>)
-     :<tr><td colSpan={6} className="empty-row">{q?"ไม่พบรายการที่ตรงกับคำค้น":readyOnly?"ไม่มีผล HALOS ที่พร้อมออกรายงาน — รายการที่ถูกระงับดูได้ที่ “ต้องจัดการ”":"ยังไม่มีผล HALOS ที่ยืนยันนำเข้า"}</td></tr>}</tbody></table></div>}
+     :<tr><td colSpan={6} className="empty-row">{q?"ไม่พบรายการที่ตรงกับคำค้น":eqa?"ไม่มี EQA ที่รอออกรายงาน":"ไม่มีผล HALOS ที่พร้อมออกรายงาน — รายการที่ถูกระงับดูได้ที่ “ต้องจัดการ”"}</td></tr>}</tbody></table></div>}
   {data&&data.page.total>0&&<Pager label="รายการออกรายงาน" page={data.page.number} pageSize={data.page.size} total={data.page.total} totalPages={data.page.totalPages} busy={loading} onPage={n=>{setSelected(new Set());setPage(n);}} onSize={n=>{setSelected(new Set());setPageSize(n);setPage(1);}}/>}
   {selected.size>0&&<div className="bulk-bar"><span>เลือก {selected.size} ราย</span><button type="button" className="button" onClick={()=>setDialog((data?.rows??[]).filter(r=>selected.has(r.rowId)))}>ออกรายงานที่เลือก</button></div>}
-  {dialog&&<ReportDialog rows={dialog} pendingImport={pendingImport} onClose={()=>{setDialog(null);setPendingImport(null);void load();}} onDone={()=>{setSelected(new Set());void load();}} onQueued={(id,importId)=>{setDialog(null);setPendingImport(null);setActiveBatchId(id);if(importId)setConfirmedImportId(importId);setTick(n=>n+1);}}/>}
+  {dialog&&<ReportDialog eqa={eqa} rows={dialog} pendingImport={pendingImport} onClose={()=>{setDialog(null);setPendingImport(null);void load();}} onDone={()=>{setSelected(new Set());void load();}} onQueued={(id,importId)=>{setDialog(null);setPendingImport(null);setActiveBatchId(id);if(importId)setConfirmedImportId(importId);setTick(n=>n+1);}}/>}
  </section>;
 }

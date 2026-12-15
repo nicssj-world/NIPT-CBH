@@ -18,9 +18,9 @@ import {readVersionFile} from '../../packages/results/service';
 const hasSources=existsSync(path.resolve('.local/lab-owner-evidence/lab-combined-master.xlsx'))&&existsSync(path.resolve('.local/task3-sources/singleton.docx'));
 it.skipIf(!hasSources)('EQA: registered and placed in a Task List, its PDF is issued and certified, and the result appears in the EQA module',async()=>{
  const f=await task3Fixture([
-  {ln:'9900099701',hn:'11NIPT26',pregnancy:'Singleton',sheet:1,eqa:{surname:'POLSON',firstName:'Tonya',dob:'1988-08-23'}},
+  {ln:'9900099701',hn:'2654-1',pregnancy:'Singleton',sheet:1,eqa:{surname:'POLSON',firstName:'Tonya',dob:'1988-08-23'}},
   {ln:'9900099702',hn:'9900099972',pregnancy:'Singleton',sheet:2},
-  {ln:'9900099703',hn:'12NIPT26',pregnancy:'Twins',sheet:3,eqa:{surname:'ESPOSITO',firstName:'Alessia',dob:'1985-02-21'}}]);
+  {ln:'9900099703',hn:'2654-2',pregnancy:'Twins',sheet:3,eqa:{surname:'ESPOSITO',firstName:'Alessia',dob:'1985-02-21'}}]);
  try{
   const deps={store:f.store,templates:masters()};
   const [eqa,patient,twin]=f.cases,[pc,nc]=f.controls,user=f.u.certifier;
@@ -33,7 +33,7 @@ it.skipIf(!hasSources)('EQA: registered and placed in a Task List, its PDF is is
   const all=(await f.run(t=>readEqaRegistry(t,user,{}))).rows;
   expect(all.map(r=>r.caseId).sort()).toEqual([eqa.caseId,twin.caseId].sort());
   let rows=await registry();
-  expect(rows[0]).toMatchObject({caseId:eqa.caseId,sampleRef:'11NIPT26',run:runLabel,versionId:null,versions:0});
+  expect(rows[0]).toMatchObject({caseId:eqa.caseId,sampleRef:'2654-1',run:runLabel,versionId:null,versions:0});
   expect(rows[0].lnHalos).toMatch(/^[0-9]{2}B[0-9]{6}9[0-9]{2}$/);
   expect(rows[0].receivedAt).not.toBeNull();
 
@@ -50,10 +50,17 @@ it.skipIf(!hasSources)('EQA: registered and placed in a Task List, its PDF is is
   expect(list.rows.map(r=>r.rowId).sort()).toEqual([eqaRow,twinRow].sort());
   const patientList=await f.run(t=>reportWorklist(t,user,deps,{scope:'PATIENT'})) as {rows:{rowId:string}[]};
   expect(patientList.rows.map(r=>r.rowId)).not.toContain(eqaRow);
+  // Before issuing, the Quality Control panel (PENDING) offers the EQA; after issuing it must not offer it again.
+  const pending=async()=>(await f.run(t=>reportWorklist(t,user,deps,{status:'PENDING',scope:'EQA'}))).rows.map(r=>r.rowId);
+  expect(await pending()).toContain(eqaRow);
   const fin=await f.run(t=>finalizeReports(t,user,deps,{idempotencyKey:randomUUID(),defaults:{reportedBy:f.u.staff.id,approvedBy:user.id},release:true,
    releaseConfirmations:{reportContentVerified:true,identityAndValuesMatchReport:true,disclosureReviewed:true,abnormalAcknowledged:true,benchMeasurementsReviewed:true},items:[{rowId:eqaRow}]}));
   expect(fin.items[0]).toMatchObject({outcome:'FINAL',versionState:'PendingCertification'});
   const versionId=fin.items[0].versionId!;
+  expect(await pending()).not.toContain(eqaRow);
+  // The PDF is readable straight away, with no approval step.
+  const issued=await f.run(t=>readVersionFile(t,user,f.store,versionId));
+  expect(issued.pdf).toBe(true);expect((await pdfText(issued.bytes)).text).toContain('2654-1');
 
   // 3. The EQA module shows the draft awaiting certification; the EQA board lists it in READY, the patient board does not.
   rows=await registry();
@@ -62,7 +69,7 @@ it.skipIf(!hasSources)('EQA: registered and placed in a Task List, its PDF is is
   const item=ready.rows.find(r=>r.versionId===versionId);expect(item).toBeDefined();
   expect((await f.run(t=>releaseQueue(t,user,deps,{tab:'READY',scope:'PATIENT'}))).rows.some(r=>r.versionId===versionId)).toBe(false);
 
-  // 4. "ส่ง HIS" on the EQA board certifies the report and sends nothing.
+  // 4. Quality Control no longer certifies EQA; the server path stays safe: even if it is certified, nothing goes to HIS.
   const sent=await f.run(t=>sendToHis(t,user,{idempotencyKey:randomUUID(),reviewConfirmed:true,abnormalAcknowledged:false,items:[{versionId,expectedRowVersion:item!.rowVersion!}]}));
   expect(sent.items[0]).toMatchObject({versionId,outcome:'CertifiedReleased'});
   expect((await f.db.query("SELECT 1 FROM job_outbox o JOIN result_release r ON r.id::text=o.payload->>'releaseId' WHERE r.version_id=$1",[versionId])).rows).toHaveLength(0);
@@ -76,9 +83,9 @@ it.skipIf(!hasSources)('EQA: registered and placed in a Task List, its PDF is is
   const file=await f.run(t=>readVersionFile(t,user,f.store,versionId));
   expect(file.pdf).toBe(true);
   const text=(await pdfText(file.bytes)).text;
-  expect(text).toContain('Tonya POLSON');expect(text).toContain('11NIPT26');expect(text).toContain(eqa.printed);
+  expect(text).toContain('Tonya POLSON');expect(text).toContain('2654-1');expect(text).toContain(eqa.printed);
   // Search in the EQA module finds it by LN Halos and by the referral card number.
   expect((await f.run(t=>readEqaRegistry(t,user,{q:rows[0].lnHalos!}))).rows.map(r=>r.caseId)).toEqual([eqa.caseId]);
-  expect((await f.run(t=>readEqaRegistry(t,user,{q:'11nipt26',year:'2026'}))).rows.map(r=>r.caseId)).toEqual([eqa.caseId]);
+  expect((await f.run(t=>readEqaRegistry(t,user,{q:'2654-1',year:'2026'}))).rows.map(r=>r.caseId)).toEqual([eqa.caseId]);
  }finally{vi.unstubAllEnvs();await f.close();}
 },900000);

@@ -49,19 +49,19 @@ export function BatchProgressBar({batch}:{batch:ReportBatch}){
   <span className="batch-bar-text" aria-hidden="true">{done?'Done':`${pct}%`}</span>
  </div>;
 }
-const itemState=(item:ReportBatch['items'][number])=>item.outcome?.release==='PendingCertification'?'ออกรายงานแล้ว · พร้อมส่ง HIS — ยังไม่ส่งผลให้ ANC':item.state==='FINAL'?'สร้าง PDF แล้ว · ยังไม่ยืนยันผล':item.state==='HOLD'?'ระงับ':item.state==='ERROR'?'ไม่สำเร็จ':item.state==='QUEUED'?'รอดำเนินการ':'กำลังดำเนินการ';
+const itemState=(item:ReportBatch['items'][number],eqa=false)=>item.outcome?.release==='PendingCertification'?eqa?'ออกรายงานแล้ว':'ออกรายงานแล้ว · พร้อมส่ง HIS — ยังไม่ส่งผลให้ ANC':item.state==='FINAL'?'สร้าง PDF แล้ว · ยังไม่ยืนยันผล':item.state==='HOLD'?'ระงับ':item.state==='ERROR'?'ไม่สำเร็จ':item.state==='QUEUED'?'รอดำเนินการ':'กำลังดำเนินการ';
 /** Every item of a batch with its outcome, and the ZIP of the PDFs made so far. */
-export function ReportBatchItems({batch}:{batch:ReportBatch}){
+export function ReportBatchItems({batch,eqa=false}:{batch:ReportBatch;eqa?:boolean}){
  return <div className="stack">
   <ul className="timeline">{batch.items.map(item=><li key={item.rowId}>{item.outcome?.versionId?<Link href={`/results/${item.outcome.versionId}`}>เปิดผลตรวจ</Link>:<span>{item.state==='QUEUED'?'รอดำเนินการ':item.state==='HOLD'||item.state==='ERROR'?'รายการที่ยังออกรายงานไม่ได้':'กำลังดำเนินการ'}</span>}
-   {' · '}{itemState(item)}
+   {' · '}{itemState(item,eqa)}
    {item.outcome?.text&&<span className="notice-text" role="alert"> · {item.outcome.text}</span>}{item.outcome?.code&&<span className="help"> · {item.outcome.code}</span>}{item.outcome?.details?.failed?.length||item.outcome?.details?.pending?.length?<span className="help"> · ข้อที่ไม่ผ่าน: {[...(item.outcome.details.failed??[]),...(item.outcome.details.pending??[])].join(', ')}</span>:null}{item.outcome?.holds?.length?<span className="help"> · {item.outcome.holds.map(h=>h.code).join(', ')}</span>:null}</li>)}</ul>
   {!!batch.items.some(i=>i.state==='FINAL')&&<a className="button secondary" href={`/api/task3/batches/${batch.batchId}/zip`}>ดาวน์โหลด PDF ทั้งชุด (ZIP)</a>}
  </div>;
 }
 
 /** The run that is being made now (or has just finished), shown at the top of the HALOS panel. */
-export function ReportRunCard({batchId,onComplete,onClose,onViewResults}:{batchId:string;onComplete?:()=>void;onClose:()=>void;onViewResults:()=>void}){
+export function ReportRunCard({batchId,eqa=false,onComplete,onClose,onViewResults}:{batchId:string;eqa?:boolean;onComplete?:()=>void;onClose:()=>void;onViewResults:()=>void}){
  const {batch,error,retry}=useReportBatch(batchId,onComplete);
  const done=batch?.state==='COMPLETED',t=batch?tally(batch):{final:0,hold:0,error:0};
  // Owner 2026-11-27: after the report dialog confirms, the page takes the user up to this progress card instead of leaving them where the dialog was.
@@ -72,11 +72,11 @@ export function ReportRunCard({batchId,onComplete,onClose,onViewResults}:{batchI
    {done&&<button type="button" className="button small secondary" onClick={onClose}>ปิด</button>}</div>
   {batch?<BatchProgressBar batch={batch}/>:<p className="help" role="status">กำลังโหลดงานออกรายงาน…</p>}
   {batch&&<p className="help" role="status">{done
-   ?`ออกรายงานแล้ว ${t.final} ราย${t.hold?` · ระงับ ${t.hold} ราย`:''}${t.error?` · ไม่สำเร็จ ${t.error} ราย`:''} — ผลที่ออกแล้วอยู่ที่ “รออนุมัติผลและส่ง HIS” ยังไม่ส่งให้ ANC จนกว่าจะกด “ส่ง HIS”`
+   ?`ออกรายงานแล้ว ${t.final} ราย${t.hold?` · ระงับ ${t.hold} ราย`:''}${t.error?` · ไม่สำเร็จ ${t.error} ราย`:''}${eqa?' — PDF อยู่ในตารางทะเบียน EQA ด้านบน':' — ผลที่ออกแล้วอยู่ที่ “รออนุมัติผลและส่ง HIS” ยังไม่ส่งให้ ANC จนกว่าจะกด “ส่ง HIS”'}`
    :`ดำเนินการแล้ว ${batch.completed} จาก ${batch.total} ราย — ปิดหน้านี้หรือทำงานอื่นต่อได้ ระบบทำต่อในคิว`}</p>}
   {error&&<p role="alert" className="notice">{error} <button type="button" className="button small secondary" onClick={retry}>ลองใหม่</button></p>}
-  {done&&<div className="action-bar"><button type="button" className="button small" onClick={onViewResults}>ดูในรายการ “รออนุมัติผลและส่ง HIS”</button></div>}
-  {batch&&<details><summary>รายละเอียดแต่ละรายการ ({batch.items.length})</summary><ReportBatchItems batch={batch}/></details>}
+  {done&&!eqa&&<div className="action-bar"><button type="button" className="button small" onClick={onViewResults}>ดูในรายการ “รออนุมัติผลและส่ง HIS”</button></div>}
+  {batch&&<details><summary>รายละเอียดแต่ละรายการ ({batch.items.length})</summary><ReportBatchItems batch={batch} eqa={eqa}/></details>}
  </section>;
 }
 
