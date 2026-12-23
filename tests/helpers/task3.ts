@@ -29,7 +29,7 @@ export const masters=()=>({SINGLETON:readFileSync(path.join(T3_SOURCES,'singleto
 export {halosWorkbook,type HalosSpec} from '../../tools/task3-uat/halos-fixture';
 
 
-type CaseSpec={ln:string;hn:string;pregnancy:'Singleton'|'Twins';sheet:1|2|3;priorFailures?:boolean;/** Owner 2026-11-13: -1 and -2 fail in S1 and the batched attempt is the S1 third attempt (-3). */s1ThirdAttempt?:boolean;eqa?:{surname:string;firstName:string;dob:string};pet?:{specimenAt?:string;receivedAt?:string;ward?:string;identity?:string}};
+type CaseSpec={ln:string;hn:string;pregnancy:'Singleton'|'Twins';sheet:1|2|3;/** Received through the PET but left out of the batch (still Ready), e.g. a sample sent to an outside lab. */noBatch?:boolean;priorFailures?:boolean;/** Owner 2026-11-13: -1 and -2 fail in S1 and the batched attempt is the S1 third attempt (-3). */s1ThirdAttempt?:boolean;eqa?:{surname:string;firstName:string;dob:string};pet?:{specimenAt?:string;receivedAt?:string;ward?:string;identity?:string}};
 /** Operational LAB_DIRECT cases through PET receipt, one Owner batch, real Master worksheet, actual pooling and the dual HALOS/NIFTY export. */
 type Provided={db:Queryable;root:string;store:import('../../packages/storage').FileStore;lookupKey:Buffer;close():Promise<void>};
 export async function task3Fixture(cases:CaseSpec[]=[{ln:'9900099511',hn:'9900099951',pregnancy:'Singleton',sheet:1},{ln:'9900099512',hn:'9900099952',pregnancy:'Singleton',sheet:2},{ln:'9900099513',hn:'9900099953',pregnancy:'Twins',sheet:3}],provided?:Provided,options:{worksheetMeasurements?:boolean}={}){
@@ -40,7 +40,7 @@ export async function task3Fixture(cases:CaseSpec[]=[{ln:'9900099511',hn:'990009
  const run=<T>(fn:(db:Queryable)=>Promise<T>)=>tx(f.db,fn);
  const doctor=await run(t=>doctorAction(t,u.staff,{action:'save',doctorKey:'SYNTHETIC-TASK3-DOCTOR',name:'SYNTHETIC TASK3 DOCTOR',unitId:u.unit,vector:{width:600,height:200,strokes:[[[10,10],[20,20]]]}})) as {id:string};
  const b=await run(t=>batch.createBatch(t,u.staff)),batchId=b.batchId,version=async()=>(await f.db.query<{version:number}>('SELECT version FROM lab_batch WHERE id=$1',[batchId])).rows[0].version;
- const made:{ln:string;hn:string;caseId:string;roundId:string;attemptId:string;printed:string;pregnancy:'Singleton'|'Twins'}[]=[];
+ const made:{ln:string;hn:string;caseId:string;roundId:string;attemptId:string;printed:string;pregnancy:'Singleton'|'Twins'}[]=[],waiting:typeof made=[];
  for(const c of cases){
   const r=c.eqa?await run(t=>registerEqaCase(t,u.staff,{ln:c.ln,unitId:u.unit,idempotencyKey:'task3_eqa_'+randomUUID().replaceAll('-',''),organizer:'GenQA/EMQN',programYear:2026,sampleRef:c.hn,surname:c.eqa!.surname,firstName:c.eqa!.firstName,dob:c.eqa!.dob,gaWeeks:17,gaDays:6,collectionDate:'2026-10-20',pregnancy:c.pregnancy},f.lookupKey,{store:f.store})) as {caseId:string}:await run(t=>registerP2(t,u.staff,{ln:c.ln,hn:c.hn,unitId:u.unit,origin:'LAB_DIRECT',idempotencyKey:'task3_fixture_'+randomUUID().replaceAll('-',''),labOperational:{gaWeeks:17,gaDays:6,edd:'2027-03-24',pregnancy:c.pregnancy,paperRequest:true,paperConsent:true,doctorVersionId:doctor.id}},f.lookupKey,{store:f.store}));
   if(!c.eqa){const wire=buildSyntheticPet({ln:c.ln,hn:c.hn,dob:'19900101',orderAt:'20261020070000',specimenAt:'20261020080000',receivedAt:'20261020090000',...c.pet}),pet=parsePet(wire.bytes,wire.filename);await f.store.put(wire.bytes);
@@ -68,6 +68,7 @@ export async function task3Fixture(cases:CaseSpec[]=[{ln:'9900099511',hn:'990009
    a={id:third.attemptId,round_id:a.round_id};
   }
   if(c.eqa)await run(t=>acceptSpecimen(t,u.staff,{roundId:a.round_id,condition:'ACCEPTABLE'}));
+  if(c.noBatch){waiting.push({ln:c.ln,hn:c.hn,caseId:r.caseId!,roundId:a.round_id,attemptId:a.id,printed:'',pregnancy:c.pregnancy});continue;}
   const placed=await run(async t=>batch.assignToBatch(t,u.staff,{batchId,expectedVersion:await version(),attemptIds:[a.id],sheetNumber:c.sheet}));if(placed.rejected.length)throw Error('FIXTURE_ASSIGNMENT_REJECTED '+JSON.stringify(placed.rejected));
   made.push({ln:c.ln,hn:c.hn,caseId:r.caseId!,roundId:a.round_id,attemptId:a.id,printed:'',pregnancy:c.pregnancy});
  }
@@ -89,7 +90,7 @@ export async function task3Fixture(cases:CaseSpec[]=[{ln:'9900099511',hn:'990009
  const pair=await run(t=>exportSeqPair(t,u.staff,{batchId,revision:1,idempotencyKey:randomUUID()},deps));
  const controls=(await f.db.query<{sample:string}>("SELECT m->>'sampleId' sample FROM lab_bench_export h CROSS JOIN LATERAL jsonb_array_elements(h.mapping) m WHERE h.kind='HALOS_TASK_XLSX' AND m->>'attemptId' IS NULL")).rows.map(r=>r.sample);
  const vendor=new Map((await f.db.query<{attempt:string;vendor:string}>("SELECT m->>'attemptId' attempt,m->>'vendorSampleId' vendor FROM lab_bench_export n CROSS JOIN LATERAL jsonb_array_elements(n.mapping) m WHERE n.kind='NIFTY_XLSX' AND m->>'kind'='PATIENT'")).rows.map(r=>[r.attempt,r.vendor]));
- return {...f,u,admin,run,batchId,pair,cases:made.map(m=>({...m,vendorId:vendor.get(m.attemptId)!})),controls};
+ return {...f,u,admin,run,batchId,pair,cases:made.map(m=>({...m,vendorId:vendor.get(m.attemptId)!})),waiting,controls};
 }
 /** Verified signer profiles: staff (Reported by) delegates to the certifier operator; certifier signs Approved by as self. */
 export async function signerSetup(f:Awaited<ReturnType<typeof task3Fixture>>){

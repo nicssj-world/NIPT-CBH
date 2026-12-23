@@ -24,6 +24,8 @@ export type ResultFacts={
  certifierRoleActive:boolean;
  operationalReviewed?:boolean;
  paperDisclosureReviewed?:boolean;
+ // ส่ง OUT LAB (Owner 2026-12-23): the attempt was sent to an outside lab; its PDF is the analysis evidence and the HN the only identity key.
+ outLab?:boolean;
  noCall?:boolean;noCallReviewed?:boolean;
  // Task 3: present only for INTERNAL_GENERATED versions — the Final internal record (approved interpretation, approved
  // product/master pair, verified signers) must still be the one behind these exact bytes.
@@ -54,7 +56,7 @@ export function resultPredicates(f:ResultFacts,purpose:Purpose):GatePredicate[]{
  out.push(f.templateApproved?p('RG-01','PASS','TEMPLATE_APPROVED'):p('RG-01','PENDING','TEMPLATE_AND_PIC_NOT_APPROVED',{governance:'OD-07'}));
  out.push(f.missing.length?p('RG-02','FAIL',`UNREADABLE_${f.missing.map(x=>x.toUpperCase()).join('_')}`):f.templateKind==='SINGLETON'&&f.pdfQc!=='PASS'&&!noCall?p('RG-02','FAIL','PDF_QC_NOT_PASS'):p('RG-02','PASS',noCall?'EXTERNAL_NO_CALL_READABLE':'REQUIRED_VALUES_READABLE'));
  out.push(!f.linked?p('RG-03','FAIL','NOT_LINKED'):f.openProposal?p('RG-03','FAIL','LINK_PROPOSAL_OPEN'):p('RG-03','PASS',`LINKED_${f.linkMode}`));
- out.push(crossPredicate('RG-04',f.cross,'RESULT',0));
+ out.push(crossPredicate('RG-04',f.cross,f.outLab?'OUTSIDE_LAB':'RESULT',0));
  out.push(!f.isCurrentRound?p('RG-05','FAIL','NOT_CURRENT_ROUND'):f.roundState==='RedrawRequested'?p('RG-05','FAIL','REDRAW_REQUESTED'):f.openRepeat?p('RG-05','FAIL','REPEAT_ORDER_OPEN')
   :!f.attemptIsLatest||['Superseded','BatchCancelled','Stopped','Cancelled'].includes(f.attemptState??'')?p('RG-05','FAIL',`ATTEMPT_NOT_CURRENT_${String(f.attemptState).toUpperCase()}`):p('RG-05','PASS','CURRENT_ROUND_CURRENT_ATTEMPT'));
  out.push(f.batchCancelled?p('RG-06','FAIL','BATCH_CANCELLED'):f.noCall?(noCall?p('RG-06','PASS','EXTERNAL_NO_CALL_CONFIRMED_FAILURE'):p('RG-06','FAIL','NO_CALL_CURRENT_FAILED_ATTEMPT_AND_REVIEW_REQUIRED')):f.upstreamReason?p('RG-06','FAIL',f.upstreamReason,{dependency:'P4b'}):!['AnalysisComplete','FinalQcAccepted','Final'].includes(f.attemptState??'')?p('RG-06','FAIL','ANALYSIS_COMPLETION_NOT_RECORDED',{dependency:'P4b'})
@@ -75,9 +77,10 @@ export function resultPredicates(f:ResultFacts,purpose:Purpose):GatePredicate[]{
  if(purpose==='CERTIFY_ATTEMPT')out.push(!f.certifierRoleActive?p('RG-13','FAIL','CERTIFIER_ROLE_NOT_ACTIVE'):f.operationalReviewed?p('RG-13','PASS','AUTHORIZED_SESSION_CONFIRMATION'):p('RG-13','PENDING','CONFIRMATION_METHOD_AND_GOVERNANCE_SIGNOFF',{governance:'OD-05'}));
  // Owner 2026-11-11: a confirmed, matched HALOS result is the evidence. Analysis/QC/hold/clinical/disclosure rules are not re-checked;
  // template, readability, link, identity, consent withdrawal, version currency, certifier and internal authority remain.
- if(f.paperDisclosureReviewed&&f.operationalReviewed){
+ if((f.paperDisclosureReviewed||f.outLab)&&f.operationalReviewed){
   const keep=new Set(['RG-01','RG-03','RG-04','RG-08','RG-10','RG-12','RG-13','RG-14']);
-  return out.map(x=>keep.has(x.code)||(x.code==='RG-02'&&f.missing.length)?x:p(x.code,'PASS','HALOS_CONFIRMED_RESULT'));
+  // ส่ง OUT LAB: the same keep-set as a confirmed HALOS result (Owner 2026-12-23), with its own reason code.
+  return out.map(x=>keep.has(x.code)||(x.code==='RG-02'&&f.missing.length)?x:p(x.code,'PASS',f.outLab?'OUTSIDE_LAB_RESULT':'HALOS_CONFIRMED_RESULT'));
  }
  return out;
 }

@@ -15,6 +15,11 @@ export async function attemptRunToken(db:Queryable,attemptId:string){
  return reportRunToken(runs[0].run_number,runs[0].run_year);
 }
 export async function configuredReportName(db:Queryable,attemptId:string,values:FilenameValues,options:{historical?:boolean}={}){
+ // ส่ง OUT LAB (Owner 2026-12-23): the outside lab ran the sample, there is no Run of ours: the name without a run, as old imported reports.
+ if((await db.query("SELECT 1 FROM attempt_event WHERE attempt_id=$1 AND event_type='OUT_LAB_SET' LIMIT 1",[attemptId])).rows.length&&!(await db.query('SELECT 1 FROM lab_slot_assignment WHERE attempt_id=$1 AND removed_at IS NULL',[attemptId])).rows.length){
+  const active=await readActiveSettings(db),template=SETTINGS.report_output.schema.parse(active.report_output??SETTINGS.report_output.default).downloadNameTemplate||DEFAULT_DOWNLOAD_TEMPLATE;
+  return renderDownloadName(template.includes('{run}')?'{hn}_{hisLn}':template,values);
+ }
  const active=await readActiveSettings(db),template=SETTINGS.report_output.schema.parse(active.report_output??SETTINGS.report_output.default).downloadNameTemplate||DEFAULT_DOWNLOAD_TEMPLATE;
  let run:string|undefined;
  if(template.includes('{run}'))try{run=await attemptRunToken(db,attemptId);}catch(error){

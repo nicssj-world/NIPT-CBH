@@ -10,7 +10,7 @@ import type {FileStore} from '../storage';
 import {readActiveSettings} from '../settings/service';
 import {SETTINGS} from '../settings/catalog';
 import {authorize} from '../security/policy';
-import {LabError,need,assertSession,audit,uuid,reasonText,attemptFacts,commonFacts,caseVisible,REDRAW_REASONS,type Staff} from '../lab/core';
+import {LabError,need,assertSession,audit,uuid,reasonText,attemptFacts,commonFacts,caseVisible,setAttemptState,REDRAW_REASONS,type Staff} from '../lab/core';
 import {QuarantineError} from './extract';
 import {registerIntake,parseIntake} from './intake';
 import {isNoCallReport,missingRequired,type Parsed} from './parser';
@@ -177,6 +177,10 @@ export const AUTO_MATCH_REASON='ระบบจับคู่อัตโนม
 export const AUTO_LINK_CONTRACT='P5A-UNIQUE-v1';
 export const OUT_LAB_LINK_CONTRACT='OUT-LAB-HN-v1';
 export const OUT_LAB_MATCH_REASON='ระบบจับคู่อัตโนมัติ: ตัวอย่างส่ง OUT LAB จับคู่ด้วย HN';
+/** ส่ง OUT LAB is in force for an attempt whose newest OUT LAB event is OUT_LAB_SET (marked and not cancelled since). */
+export async function outLabMarked(db:Queryable,attemptId:string){
+ return (await db.query("SELECT 1 FROM attempt_event e WHERE e.attempt_id=$1 AND e.event_type='OUT_LAB_SET' AND NOT EXISTS(SELECT 1 FROM attempt_event x WHERE x.attempt_id=e.attempt_id AND x.event_type='OUT_LAB_CLEARED' AND x.sequence>e.sequence) LIMIT 1",[attemptId])).rows.length>0;
+}
 /** The identity keys a final result must match for its attempt: HN alone when the attempt was sent to an outside lab (ส่ง OUT LAB). */
 export async function resultLinkKind(db:Queryable,attemptId:string|null):Promise<'RESULT'|'OUTSIDE_LAB'>{
  if(!attemptId)return 'RESULT';
@@ -422,7 +426,7 @@ async function gateFor(db:Queryable,v:VersionRow,purpose:Purpose,certifierId?:st
   attemptState:a.attempt_state,attemptIsLatest:latestAttempt,hold:a.hold,qc1Accepted:y.qc1_accepted,nonMeasuredQc1:halos?false:y.non_measured,batchCancelled:y.batch_cancelled||a.attempt_state==='BatchCancelled',activeSlot:!!halos||a.slot_batch_id!==null,
   upstreamCurrent:evidence.current,upstreamReason:evidence.reason,analysisAccepted:evidence.analysisAccepted,finalQcAccepted:evidence.finalQcAccepted,
   isCurrentRound:cf.isCurrentRound,roundState:cf.roundState,roundNumber:cf.roundNumber,openRepeat:y.open_repeat,openIdentityIssues:cf.openIdentityIssues,clinicalState:halos?'Pass':operational?((await db.query<{ready:boolean}>('SELECT p2_clinical_ready($1) OR lab_owner_paper_ready($1) ready',[v.round_id])).rows[0]?.ready?'Pass':'PendingClinicalReview'):cf.clinicalState,consentRevoked:cf.consentRevoked,eqa:cf.eqa===true,consent:halos?'PAPER_SELECTED':cf.consentRoundEvidence,
-  pregnancy:req.pregnancy,sexPreference:req.fetalSex,sexShown:v.parsed.results.fetalSex.value!==null,versionState:v.state,latestInSeries:x.latest,activeReleaseInSeries:x.active_release,reviewedCurrent:reviewed,certifierRoleActive:x.certifier,operationalReviewed,paperDisclosureReviewed:!!halos&&operationalReviewed},purpose),'RG');
+  pregnancy:req.pregnancy,sexPreference:req.fetalSex,sexShown:v.parsed.results.fetalSex.value!==null,versionState:v.state,latestInSeries:x.latest,activeReleaseInSeries:x.active_release,reviewedCurrent:reviewed,certifierRoleActive:x.certifier,operationalReviewed,paperDisclosureReviewed:!!halos&&operationalReviewed,outLab:a.attempt_state==='SentOutLab'||(a.attempt_state==='Final'&&await outLabMarked(db,a.attempt_id))},purpose),'RG');
 }
 async function recordGate(db:Queryable,v:VersionRow,g:GateDecision,purpose:Purpose,outcome:'BLOCKED'|'PENDING_CERTIFICATION'|'RELEASE_HOLD'|'CERTIFIED_RELEASED',actor:string|null,key:string|null){
  await db.query('INSERT INTO result_gate_evaluation(version_id,gate,purpose,rule_version,predicates,eligible,outcome,actor_id,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[v.id,g.gate,purpose,g.ruleVersion,JSON.stringify(g.predicates),g.eligible,outcome,actor,key]);
@@ -498,6 +502,19 @@ export async function recordQc5(db:Queryable,user:Staff,input:unknown){
   await audit(db,user,'RESULT_QC5_ACCEPTED','result_qc5_review',q.id,{outcome:'NO_CALL',ruleVersion:'OWNER_TASK1_EXTERNAL_NO_CALL_20261024'});
   return {id:q.id,outcome:v.state};
  }
+ // ส่ง OUT LAB (Owner 2026-12-23): the outside lab's PDF is the analysis evidence; bind the review to the outside-lab attempt (migration 246).
+ if(await resultLinkKind(db,v.attempt_id)==='OUTSIDE_LAB'){
+  const reviewed=(await db.query<{id:string}>('SELECT id FROM result_review WHERE version_id=$1 ORDER BY created_at DESC LIMIT 1',[v.id])).rows[0];
+  if(!reviewed)throw new LabError('REVIEW_NOT_RECORDED',409);
+  const sourceHash=digest({report:v.sha256,attemptId:v.attempt_id,outLab:true,reviewId:reviewed.id});
+  const q=(await db.query<{id:string}>(`INSERT INTO result_qc5_review(version_id,attempt_id,report_sha256,source_sha256,review_id,criteria_reference,reason,reviewer_id,out_lab)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,true) RETURNING id`,[v.id,v.attempt_id,v.sha256,sourceHash,reviewed.id,d.criteriaReference,d.reason,user.id])).rows[0];
+  const gate=(await gateFor(db,v,'VALIDATION'))!;
+  if(!gate.eligible)throw new LabError('QC5_GATE_FAILED',409,{failed:gate.failed,pending:gate.pending});
+  v=await validate(db,user,v);
+  await audit(db,user,'RESULT_QC5_ACCEPTED','result_qc5_review',q.id,{outcome:'OUT_LAB',ruleVersion:'OUT-LAB-20261223'});
+  return {id:q.id,outcome:v.state};
+ }
  const halos=await halosReportEvidence(db,v.id);
  if(halos){
   const reviewed=(await db.query<{id:string}>('SELECT id FROM result_review WHERE version_id=$1 ORDER BY created_at DESC LIMIT 1',[v.id])).rows[0];
@@ -569,6 +586,9 @@ export async function certifyAttempt(db:Queryable,user:Staff,input:unknown){
   v=await move(db,v,'CertifiedReleased',user.id,'AUTHORIZED_SESSION_CERTIFICATION');
   const release=(await db.query<{id:string}>("INSERT INTO result_release(version_id,case_id,round_id,kind,channel,certified_by,synthetic) VALUES($1,$2,$3,$4,'NIPT_ANC_VIEW',$5,false) RETURNING id",[v.id,v.case_id,v.round_id,v.kind,user.id])).rows[0];releaseId=release.id;
   await db.query("INSERT INTO result_release_completed(release_id,version_id,actor_id) VALUES($1,$2,$3)",[release.id,v.id,user.id]);
+  // ส่ง OUT LAB (Owner 2026-12-23): the sample becomes "ออกผลแล้ว" at ส่ง HIS, the same moment as every other result (migration 246 checks the release).
+  const att=(await db.query<{state:string;case_id:string}>("SELECT state,case_id FROM analytical_attempt WHERE id=$1",[v.attempt_id])).rows[0];
+  if(att?.state==='SentOutLab')await setAttemptState(db,user,{id:v.attempt_id!,case_id:att.case_id,state:att.state},'Final',{reason:'OUT_LAB_RESULT_RELEASED',releaseId:release.id});
   // Task 3: an authorised "มีผลใน HIS แล้ว" attestation means HIS already holds this result: the release stays visible in NIPT/ANC
   // but no outbound delivery is queued (the P6 insert guard refuses one as well). Withdrawing the attestation queues it later.
   const suppression=(await db.query<{attested:boolean;eqa:boolean}>('SELECT task3_his_presence_attested($1) attested,nipt_case_is_eqa($2) eqa',[v.id,v.case_id])).rows[0];

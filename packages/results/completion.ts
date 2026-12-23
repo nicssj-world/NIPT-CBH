@@ -26,8 +26,10 @@ export async function previewCompletion(db:Queryable,user:Staff,input:unknown){
   const planned=completionPreview(candidates,{kind:['SINGLETON','TWIN'].includes(r.parsed.templateKind)?'RESULT':r.parsed.templateKind,openRevision:open});
   if(!authorize(user,'result.certify')){planned.ready=false;planned.reasons.push('CERTIFIER_REQUIRED');}
   const run=planned.candidate?(await db.query<{run_label:string}>("SELECT b.run_label FROM lab_slot_assignment a JOIN lab_batch b ON b.id=a.batch_id WHERE a.attempt_id=$1 AND a.removed_at IS NULL AND b.state<>'Cancelled'",[planned.candidate.attempt.id])).rows[0]?.run_label??null:null;
-  if(planned.candidate&&!run){planned.ready=false;planned.reasons.push('REPORT_RUN_REQUIRED');}
-  if(planned.candidate&&!isNoCallReport(r.parsed)){
+  // ส่ง OUT LAB (Owner 2026-12-23): the outside lab ran the sample, so our Run and Sequencing evidence are not asked for.
+  const outLab=!!planned.candidate?.outLab;
+  if(planned.candidate&&!run&&!outLab){planned.ready=false;planned.reasons.push('REPORT_RUN_REQUIRED');}
+  if(planned.candidate&&!outLab&&!isNoCallReport(r.parsed)){
    const evidence=await attemptEvidence(db,planned.candidate.attempt.id,user.id);
    if(!evidence.current||!evidence.analysisAccepted||(!evidence.sequencingId&&!evidence.benchReviewId)){planned.ready=false;planned.reasons.push('SEQUENCING_EVIDENCE_REQUIRED');}
    else if(!evidence.sequencingId&&evidence.benchReviewId&&evidence.benchReviewerId!==user.id){planned.ready=false;planned.reasons.push('SEQUENCING_REVIEWER_MISMATCH');}
