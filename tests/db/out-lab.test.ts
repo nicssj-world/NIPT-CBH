@@ -1,5 +1,6 @@
 import {describe,it,expect,beforeEach,afterEach} from 'vitest';
-import {resultFixture,receivedCase,type ResultFixture} from '../helpers/results';
+import {resultFixture,receivedCase,importReport,rowVersion,pdfDate,type ResultFixture} from '../helpers/results';
+import {proposeLink,decideLink} from '../../packages/results/service';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {setPendingPolicy} from '../helpers/lab';
 import {registerEqaCase} from '../../packages/eqa/service';
@@ -93,5 +94,53 @@ describe('ส่ง OUT LAB is shown',()=>{
   await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
   const after=await counts();
   expect(after.READY+after.GATE_BLOCKED).toBe(before.READY+before.GATE_BLOCKED-1);expect(after.DECISION).toBe(before.DECISION);
+ });
+});
+
+// The outside lab prints its own Lab Number, and its DOB / collection date need not agree with ours: only the HN is ours.
+const outsidePdf=(c:{hn:string},o:{dob?:string;collection?:string}={})=>({kind:'SINGLETON' as const,labNumber:'XL'+randomUUID().replaceAll('-','').slice(0,8).toUpperCase(),hn:c.hn,dob:o.dob??'02-Feb-1985',collection:o.collection??pdfDate('2026-10-03'),gaWeeks:17,gaDays:6,sex:null});
+const linkOf=async(versionId:string)=>(await f.db.query<{state:string;round_id:string|null;link_mode:string|null}>('SELECT state,round_id,link_mode FROM result_report_version WHERE id=$1',[versionId])).rows[0];
+const contractOf=async(versionId:string)=>(await f.db.query<{c:string|null}>("SELECT match_evidence->>'contract' c FROM result_link_event WHERE version_id=$1 AND event='AUTO_LINKED'",[versionId])).rows[0]?.c??null;
+
+describe('ส่ง OUT LAB matching by HN',()=>{
+ it('links a PDF with another lab number, DOB and collection date to the marked sample by HN',async()=>{
+  const a=await receivedCase(f);await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
+  const r=await importReport(f,outsidePdf(a));
+  expect(await linkOf(r.versionId)).toMatchObject({round_id:a.roundId,link_mode:'AUTO_UNIQUE'});
+  expect(await contractOf(r.versionId)).toBe('OUT-LAB-HN-v1');
+ });
+ it('the same kind of PDF for a sample that is not marked stays Unlinked',async()=>{
+  const a=await receivedCase(f);
+  const r=await importReport(f,outsidePdf(a));
+  expect(await linkOf(r.versionId)).toMatchObject({state:'Unlinked',round_id:null});
+ });
+ it('an HN on two marked samples links neither',async()=>{
+  const hn='99000'+String(Date.now()).slice(-7);
+  const a=await receivedCase(f,{hn}),b=await receivedCase(f,{hn});
+  await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId,b.attemptId]}));
+  const r=await importReport(f,outsidePdf(a));
+  expect(await linkOf(r.versionId)).toMatchObject({state:'Unlinked',round_id:null});
+ });
+ it('an HN on a marked sample and on a not-marked sample links neither',async()=>{
+  const hn='99000'+String(Date.now()).slice(-7);
+  const a=await receivedCase(f,{hn}),b=await receivedCase(f,{hn});
+  await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
+  const r=await importReport(f,{...outsidePdf(a),labNumber:b.labNumber,dob:'31-Mar-1996',collection:pdfDate(b.collection)});
+  expect(await linkOf(r.versionId)).toMatchObject({state:'Unlinked',round_id:null});
+ });
+ it('a manual link to a marked sample needs only the HN',async()=>{
+  const a=await receivedCase(f);
+  const r=await importReport(f,outsidePdf(a));expect((await linkOf(r.versionId)).state).toBe('Unlinked');
+  await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
+  await f.run(async t=>proposeLink(t,f.u.staff,{versionId:r.versionId,roundId:a.roundId,attemptId:a.attemptId,reason:'SYNTHETIC person links the outside-lab PDF',expectedRowVersion:(await rowVersion(f,r.versionId)).row_version}));
+  await f.run(async t=>decideLink(t,f.u.certifier,{versionId:r.versionId,decision:'APPROVE',reason:'SYNTHETIC second person approves',expectedRowVersion:(await rowVersion(f,r.versionId)).row_version}));
+  expect(await linkOf(r.versionId)).toMatchObject({round_id:a.roundId,link_mode:'MANUAL_REVIEWED'});
+  expect((await linkOf(r.versionId)).state).not.toBe('LinkConflict');
+ });
+ it('cancel is refused once a result is linked',async()=>{
+  const a=await receivedCase(f);await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
+  await importReport(f,outsidePdf(a));
+  await expect(f.run(t=>cancelOutLab(t,f.u.staff,{attemptId:a.attemptId}))).rejects.toMatchObject({code:'OUT_LAB_RESULT_LINKED'});
+  expect(await stateOf(a.attemptId)).toBe('SentOutLab');
  });
 });

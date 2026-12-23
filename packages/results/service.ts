@@ -129,7 +129,8 @@ export function crossCheck(p:Parsed,sys:{hn:string|null;printed_sample_id:string
 }
 
 export type Candidate={caseId:string;ln:string;hn:string|null;origin:string;lnHalos:string|null;matchedOn:string[];cross:CrossCheck;
- round:{id:string;number:number;state:string;current:boolean;collectionDate:string|null};attempt:{id:string;number:number;state:string;printedSampleId:string|null;latest:boolean}};
+ round:{id:string;number:number;state:string;current:boolean;collectionDate:string|null};attempt:{id:string;number:number;state:string;printedSampleId:string|null;latest:boolean};
+ /** ส่ง OUT LAB: the attempt is with an outside lab, so the PDF is matched by HN alone. */outLab:boolean};
 /** Candidates shown one round/attempt at a time. HN, the lab number or the HIS LN only *finds* rows; none of them links. */
 /** `user` null = the system search of P5-A: every non-historical case, so a match hidden by a user's scope can never look unique. */
 export async function linkCandidates(db:Queryable,user:Staff|null,p:Parsed,s:ResultSettings):Promise<Candidate[]>{
@@ -149,7 +150,7 @@ export async function linkCandidates(db:Queryable,user:Staff|null,p:Parsed,s:Res
   if(!reqs.has(r.round_id))reqs.set(r.round_id,await roundRequest(db,r.round_id));
   const matchedOn=[digits(r.hn)===hn&&hn?'HN':null,lab&&(r.printed_sample_id===lab||r.ln_halos===lab||(r.ln_halos&&lab.startsWith(r.ln_halos)))?'LAB_NUMBER':null,lab&&r.ln===lab?'HIS_LN':null].filter((x):x is string=>!!x);
   out.push({caseId:r.case_id,ln:r.ln,hn:r.hn,origin:r.registration_origin,lnHalos:r.ln_halos,matchedOn,cross:crossCheck(p,r,reqs.get(r.round_id)!,s.gaToleranceDays),
-   round:{id:r.round_id,number:r.round_number,state:r.round_state,current:r.current_round_id===r.round_id,collectionDate:r.collection_date},attempt:{id:r.attempt_id,number:r.attempt_number,state:r.attempt_state,printedSampleId:r.printed_sample_id,latest:r.latest}});
+   round:{id:r.round_id,number:r.round_number,state:r.round_state,current:r.current_round_id===r.round_id,collectionDate:r.collection_date},attempt:{id:r.attempt_id,number:r.attempt_number,state:r.attempt_state,printedSampleId:r.printed_sample_id,latest:r.latest},outLab:r.attempt_state==='SentOutLab'});
  }
  return out;
 }
@@ -166,10 +167,21 @@ export function autoMatchCandidate(candidates:Candidate[],o:{kind:string;openRev
  const clean=candidates.filter(c=>c.round.current&&c.attempt.latest&&!['Superseded','BatchCancelled','Stopped','Cancelled'].includes(c.attempt.state)
   &&crossFailures(c.cross,'RESULT').length===0&&c.cross.labNumber==='MATCH'&&c.matchedOn.includes('HN'));
  const cases=new Set(candidates.map(c=>c.caseId));
- return clean.length===1&&cases.size===1?clean[0]:null;
+ if(cases.size!==1)return null;
+ if(clean.length)return clean.length===1?clean[0]:null;
+ // ส่ง OUT LAB (Owner 2026-12-23): no clean HN + lab number match, the one case found by HN has its current, latest attempt with an outside lab.
+ const out=candidates.filter(c=>c.outLab&&c.round.current&&c.attempt.latest&&c.matchedOn.includes('HN')&&crossFailures(c.cross,'OUTSIDE_LAB').length===0);
+ return out.length===1?out[0]:null;
 }
 export const AUTO_MATCH_REASON='ระบบจับคู่อัตโนมัติ: HN และ LN/LN Halos ตรงกันชัดเจนเพียงรายการเดียว';
 export const AUTO_LINK_CONTRACT='P5A-UNIQUE-v1';
+export const OUT_LAB_LINK_CONTRACT='OUT-LAB-HN-v1';
+export const OUT_LAB_MATCH_REASON='ระบบจับคู่อัตโนมัติ: ตัวอย่างส่ง OUT LAB จับคู่ด้วย HN';
+/** The identity keys a final result must match for its attempt: HN alone when the attempt was sent to an outside lab (ส่ง OUT LAB). */
+export async function resultLinkKind(db:Queryable,attemptId:string|null):Promise<'RESULT'|'OUTSIDE_LAB'>{
+ if(!attemptId)return 'RESULT';
+ return (await db.query("SELECT 1 FROM analytical_attempt WHERE id=$1 AND state='SentOutLab'",[attemptId])).rows.length?'OUTSIDE_LAB':'RESULT';
+}
 
 // ---------- Import confirmation ----------
 type VersionRow={id:string;intake_file_id:string;sha256:string;origin:'EXTERNAL_READYGEN'|'INTERNAL_GENERATED';kind:'RESULT'|'REDRAW_NOTICE'|'UNKNOWN';template_kind:string;template_version:string;parser_version:string;parsed:Parsed;state:string;case_id:string|null;round_id:string|null;attempt_id:string|null;link_mode:string|null;supersedes_id:string|null;revision:unknown;imported_by:string;imported_at:Date;state_changed_at:Date;row_version:number};
@@ -297,7 +309,7 @@ export async function autoLinkUnique(db:Queryable,actor:Staff,versionId:string,o
  if(options.migrationOnly&&!now.migrationMatched)return {linked:false,reason:'MIGRATION_EXACT_MATCH_REQUIRED'};
  if(!m)return {linked:false,reason:now.reason!};
  if(m.round.id!==before.match.round.id||m.attempt.id!==before.match.attempt.id)return {linked:false,reason:'CHANGED_DURING_LINK'};
- const contract=now.migrationMatched?'MIGRATION-EXACT-CONTENT-v1':AUTO_LINK_CONTRACT,linkReason=now.migrationMatched?'จับคู่ PDF กับหมายเลขตัวอย่างและ HN ตรงเพียงรายการเดียวตามหลักฐานย้ายระบบ':AUTO_MATCH_REASON;
+ const contract=now.migrationMatched?'MIGRATION-EXACT-CONTENT-v1':m.outLab?OUT_LAB_LINK_CONTRACT:AUTO_LINK_CONTRACT,linkReason=now.migrationMatched?'จับคู่ PDF กับหมายเลขตัวอย่างและ HN ตรงเพียงรายการเดียวตามหลักฐานย้ายระบบ':m.outLab?OUT_LAB_MATCH_REASON:AUTO_MATCH_REASON;
  const evidence={contract,candidates:1,candidateRows:now.candidates.length,matchedOn:m.matchedOn,cross:m.cross,parserVersion:v.parser_version,sha256:v.sha256,gaToleranceDays:s.gaToleranceDays};
  await db.query("INSERT INTO result_link_event(version_id,event,mode,case_id,round_id,attempt_id,outcome,reason,cross_check,match_evidence,actor_id) VALUES($1,'AUTO_LINKED','AUTO_UNIQUE',$2,$3,$4,'Linked',$5,$6,$7,$8)",
   [v.id,m.caseId,m.round.id,m.attempt.id,linkReason,JSON.stringify(m.cross),JSON.stringify(evidence),actor.id]);
@@ -345,7 +357,7 @@ export async function decideLink(db:Queryable,user:Staff,input:unknown){
  if(!!open!==!!p.revision)throw new LabError('SERIES_CHANGED_SINCE_PROPOSAL',409);
  const t=await targetOf(db,user,v,p.round_id,p.attempt_id);
  const cross=crossCheck(v.parsed,t,await roundRequest(db,p.round_id),(await resultSettings(db)).gaToleranceDays);
- const bad=d.sameConfirmed?[]:crossFailures(cross,v.kind==='REDRAW_NOTICE'?'REDRAW_NOTICE':'RESULT');const outcome=bad.length?'LinkConflict':'Linked';
+ const bad=d.sameConfirmed?[]:crossFailures(cross,v.kind==='REDRAW_NOTICE'?'REDRAW_NOTICE':await resultLinkKind(db,p.attempt_id));const outcome=bad.length?'LinkConflict':'Linked';
  await db.query("INSERT INTO result_link_event(version_id,event,case_id,round_id,attempt_id,outcome,reason,cross_check,revision,name_review,actor_id) VALUES($1,'APPROVED',$2,$3,$4,$5,$6,$7,$8,$9,$10)",[v.id,p.case_id,p.round_id,p.attempt_id,outcome,d.reason,JSON.stringify(cross),p.revision?JSON.stringify(p.revision):null,p.name_review,user.id]);
  if(open){const o=await versionOf(db,open.id,true);await move(db,o,'Superseded',user.id,'REVISION_LINKED',{},{supersededBy:v.id});}
  v=await move(db,v,outcome,user.id,bad.length?`CROSS_CHECK_${bad.join('_').toUpperCase()}`:null,{case_id:p.case_id,round_id:p.round_id,attempt_id:p.attempt_id,link_mode:'MANUAL_REVIEWED',...(open?{supersedes_id:open.id,revision:p.revision}:{})});

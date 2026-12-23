@@ -1,7 +1,7 @@
 import {it,expect} from 'vitest';
 import {autoMatchCandidate,type Candidate} from '../../packages/results/service';
 
-const candidate=(id:string,latest:boolean,current=true):Candidate=>({caseId:'case-1',ln:'990001234567',hn:'9900012345',origin:'LAB_DIRECT',lnHalos:'26B261023001',matchedOn:['HN','LAB_NUMBER'],cross:{hn:'MATCH',dob:'MATCH',pregnancy:'MATCH',collectionDate:'MATCH',gestationalAge:'MATCH',labNumber:'MATCH'},round:{id:'round-S2',number:2,state:'Received',current,collectionDate:'2026-10-23'},attempt:{id,number:5,state:'InProgress',printedSampleId:'26B261023001R-1',latest}});
+const candidate=(id:string,latest:boolean,current=true):Candidate=>({caseId:'case-1',ln:'990001234567',hn:'9900012345',origin:'LAB_DIRECT',lnHalos:'26B261023001',matchedOn:['HN','LAB_NUMBER'],cross:{hn:'MATCH',dob:'MATCH',pregnancy:'MATCH',collectionDate:'MATCH',gestationalAge:'MATCH',labNumber:'MATCH'},round:{id:'round-S2',number:2,state:'Received',current,collectionDate:'2026-10-23'},attempt:{id,number:5,state:'InProgress',printedSampleId:'26B261023001R-1',latest},outLab:false});
 const outcome={kind:'RESULT',openRevision:false};
 it('repeated R-1 text resolves only through the one current-round latest internal attempt',()=>{
  const historical=candidate('attempt-3',false),current=candidate('attempt-5',true);
