@@ -9,7 +9,7 @@ import {syntheticReportPdf} from '../../tools/his-simulator/result-pdf';
 import {registerIntake,parseIntake} from '../../packages/results/intake';
 import {previewCompletion,confirmCompletion} from '../../packages/results/completion';
 import {sendToHis,resendToHis} from '../../packages/results/send-his';
-import {ancCaseResults,unlinkVersion} from '../../packages/results/service';
+import {ancCaseResults,unlinkVersion,pickPatient} from '../../packages/results/service';
 import {sendReleasedResult} from '../../packages/p6/send-result';
 import {saveSystemSetting} from '../../packages/settings/direct';
 import {SETTINGS} from '../../packages/settings/catalog';
@@ -76,6 +76,12 @@ it('an outside-lab result still needs the abnormal tick, and unlinking before �
   const versionId=done.items[0].versionId!;
   await f.run(async t=>unlinkVersion(t,f.admin,{versionId,reason:'SYNTHETIC wrong patient, unlink before sending',expectedRowVersion:await rv(f,versionId)}));
   expect(await stateOf(f,w.attemptId)).toBe('SentOutLab');
+  // Linked again by hand (หน้าผลตรวจ: เลือกผู้ป่วย) to the same sample: it can still be sent to HIS and the sample becomes Final.
+  const picked=await f.run(async t=>pickPatient(t,f.admin,{versionId,expectedRowVersion:await rv(f,versionId),caseId:w.caseId,roundId:w.roundId,attemptId:w.attemptId,abnormalAcknowledged:true}));
+  expect(picked.reviewSkipped).toBeUndefined();
+  const sent=await f.run(async t=>sendToHis(t,f.admin,{idempotencyKey:randomUUID(),reviewConfirmed:true,abnormalAcknowledged:true,items:[{versionId,expectedRowVersion:await rv(f,versionId)}]}));
+  expect(sent.items[0]).toMatchObject({outcome:'CertifiedReleased'});
+  expect(await stateOf(f,w.attemptId)).toBe('Final');
  }finally{vi.unstubAllEnvs();await f.close();}
 },300000);
 

@@ -1,6 +1,8 @@
 import {describe,it,expect,beforeEach,afterEach} from 'vitest';
 import {resultFixture,receivedCase,importReport,rowVersion,pdfDate,type ResultFixture} from '../helpers/results';
-import {proposeLink,decideLink} from '../../packages/results/service';
+import {proposeLink,decideLink,caseUploadCheck,caseUploadConfirm} from '../../packages/results/service';
+import {syntheticReportPdf} from '../../tools/his-simulator/result-pdf';
+import {orderRedraw} from '../../packages/lab/intake';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {setPendingPolicy} from '../helpers/lab';
 import {registerEqaCase} from '../../packages/eqa/service';
@@ -143,6 +145,27 @@ describe('ส่ง OUT LAB matching by HN',()=>{
   await f.run(async t=>decideLink(t,f.u.certifier,{versionId:r.versionId,decision:'APPROVE',reason:'SYNTHETIC second person approves',expectedRowVersion:(await rowVersion(f,r.versionId)).row_version}));
   expect(await linkOf(r.versionId)).toMatchObject({round_id:a.roundId,link_mode:'MANUAL_REVIEWED'});
   expect((await linkOf(r.versionId)).state).not.toBe('LinkConflict');
+ });
+ it('the case page upload accepts an outside-lab PDF for a marked sample by HN',async()=>{
+  const a=await receivedCase(f);await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
+  const target={caseId:a.caseId,roundId:a.roundId,attemptId:a.attemptId};
+  const check=await f.run(t=>caseUploadCheck(t,f.u.staff,f.store,{target,name:'outside-lab-case-upload.pdf',bytes:syntheticReportPdf(outsidePdf(a))}));
+  expect(check).toMatchObject({outcome:'READY'});
+  const done=await f.run(t=>caseUploadConfirm(t,f.u.staff,{target,intakeId:check.intakeId})) as {versionId:string;next:string};
+  expect(done.next).not.toContain('ต้องจับคู่');
+ });
+ it('the case page upload still refuses that PDF for a sample that is not marked',async()=>{
+  const a=await receivedCase(f);
+  const target={caseId:a.caseId,roundId:a.roundId,attemptId:a.attemptId};
+  const check=await f.run(t=>caseUploadCheck(t,f.u.staff,f.store,{target,name:'outside-lab-unmarked.pdf',bytes:syntheticReportPdf(outsidePdf(a))}));
+  expect(check).toMatchObject({outcome:'REFUSED',code:'IDENTITY_CONFLICT_WITH_SELECTED_CASE'});
+ });
+ it('Re-Sampling while the sample is with the outside lab stops it, and it can no longer be cancelled',async()=>{
+  const a=await receivedCase(f);await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
+  const r=await f.run(t=>orderRedraw(t,f.u.certifier,{caseId:a.caseId,reasonCode:'OTHER',note:'SYNTHETIC outside lab asked for a new specimen'}));
+  expect(r.stoppedAttempts).toBe(1);
+  expect(await stateOf(a.attemptId)).toBe('Stopped');
+  await expect(f.run(t=>cancelOutLab(t,f.u.staff,{attemptId:a.attemptId}))).rejects.toMatchObject({code:'OUT_LAB_NOT_MARKED'});
  });
  it('cancel is refused once a result is linked',async()=>{
   const a=await receivedCase(f);await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));

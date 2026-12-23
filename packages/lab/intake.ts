@@ -200,7 +200,7 @@ export async function orderRedraw(db:Queryable,user:Staff,input:unknown){
  const latest=(await attemptFacts(db,'a.round_id=$1 ORDER BY a.attempt_number DESC LIMIT 1',[r.id]))[0];
  if(latest?.no_call_selected)throw new LabError('NO_CALL_AWAITING_EXTERNAL_PDF',409);
  const request=(await db.query<{id:string}>("INSERT INTO redraw_request(case_id,source_round_id,reason_code,note,requested_by,prior_round_state) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",[r.case_id,r.id,d.reasonCode,d.note,user.id,r.state])).rows[0].id;
- const live=await attemptFacts(db,"a.round_id=$1 AND a.state IN ('Ready','Assigned','InProgress')",[r.id]);
+ const live=await attemptFacts(db,"a.round_id=$1 AND a.state IN ('Ready','Assigned','InProgress','SentOutLab')",[r.id]); // ส่ง OUT LAB: the sample at the outside lab is stopped too
  for(const a of live){
   if(a.slot_batch_id&&['Draft','PlanChecked','Amended'].includes(a.sheet_state??'')){await db.query("UPDATE lab_slot_assignment SET removed_at=now(),removed_by=$2,removed_reason='REDRAW_ORDERED' WHERE attempt_id=$1 AND removed_at IS NULL",[a.attempt_id,user.id]);await bumpSheet(db,a.slot_batch_id,a.slot_number!);}
   else if(a.slot_batch_id){for(const stage of ['TRANSFER','QC1'])await db.query("INSERT INTO lab_slot_disposition(batch_id,slot_number,stage,disposition,reason_code,note,proposed_by) VALUES($1,$2,$3,'STOPPED','REDRAW_ORDERED',$4,$5) ON CONFLICT DO NOTHING",[a.slot_batch_id,a.slot_number,stage,'คำสั่งเก็บตัวอย่างใหม่ — '+d.note,user.id]);}

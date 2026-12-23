@@ -1001,7 +1001,8 @@ async function compareWithTarget(db:Queryable,user:Staff,parsed:Parsed,t:CaseUpl
  const kind=parsed.templateKind==='REDRAW_NOTICE'?'REDRAW_NOTICE' as const:'RESULT' as const;
  const target=await caseTarget(db,user,t,kind);
  const cross=crossCheck(parsed,target,await roundRequest(db,t.roundId),(await resultSettings(db)).gaToleranceDays);
- const failed=crossFailures(cross,kind);
+ // ส่ง OUT LAB: a result for a sample sent to an outside lab is checked on HN alone, like the folder channel (resultLinkKind).
+ const failed=crossFailures(cross,kind==='RESULT'?await resultLinkKind(db,t.attemptId):kind);
  return {kind,cross,failed,conflict:failed.some(k=>cross[k]==='MISMATCH')};
 }
 /** Step 1: store, screen and parse the original, then compare the PDF with the selected case/round/attempt. */
