@@ -89,6 +89,11 @@ describe('ส่ง OUT LAB is shown',()=>{
   const c=await f.run(t=>getCase(t,f.u.staff,a.caseId));
   expect(c.outLab).toMatchObject({attemptId:a.attemptId,markedBy:expect.any(String)});expect(Date.parse(c.outLab!.markedAt)).not.toBeNaN();
  });
+ it('ANC sees ส่ง OUT LAB on the case but not who marked it',async()=>{
+  const a=await receivedCase(f);await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
+  const c=await f.run(t=>getCase(t,f.u.anc,a.caseId));
+  expect(c.outLab).toMatchObject({attemptId:a.attemptId,markedBy:null});expect(Date.parse(c.outLab!.markedAt)).not.toBeNaN();
+ });
  it('the case page offers ส่ง OUT LAB for a waiting sample, only to batch.assign users, and not once marked',async()=>{
   const a=await receivedCase(f);
   expect(await f.run(t=>getCase(t,f.u.staff,a.caseId))).toMatchObject({canOutLab:true,outLabReady:a.attemptId});
