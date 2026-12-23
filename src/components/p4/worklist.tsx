@@ -34,7 +34,7 @@ type Batch={id:string;run_label:string;state:string;version:number;samples:numbe
 type Params={tab:Tab;q:string;round:string;unprinted:boolean;urgent:boolean;sort:SortDirection;page:number;pageSize:number};
 // 50 per page: a Run holds 48 samples, so one page covers a whole Run's worth of the FIFO head.
 const DEFAULT_PARAMS:Params={tab:"READY",q:"",round:"ALL",unprinted:false,urgent:false,sort:LAB_SCREEN_DEFAULT_SORT,page:1,pageSize:50};
-const STATE:Record<string,string>={Ready:"พร้อม",Assigned:"จัดเข้า Batch",InProgress:"กำลังปฏิบัติ",QcFailed:"QC ไม่ผ่าน",Stopped:"หยุด",BatchCancelled:"Batch ถูกยกเลิก",Superseded:"ถูกแทนที่",AnalysisComplete:"วิเคราะห์เสร็จ",FinalQcAccepted:"ผ่าน QC สุดท้าย",Final:"ออกผลแล้ว"};
+const STATE:Record<string,string>={Ready:"พร้อม",Assigned:"จัดเข้า Batch",InProgress:"กำลังปฏิบัติ",QcFailed:"QC ไม่ผ่าน",Stopped:"หยุด",BatchCancelled:"Batch ถูกยกเลิก",Superseded:"ถูกแทนที่",AnalysisComplete:"วิเคราะห์เสร็จ",FinalQcAccepted:"ผ่าน QC สุดท้าย",Final:"ออกผลแล้ว",SentOutLab:"ส่ง OUT LAB"};
 const SOURCE:Record<string,string>={HIS_PET_RECEIPT:"รับใน HIS",NIPT_LOCAL_RECEIPT:"รับใน NIPT"};
 
 export function LabWorklist({initial,can}:{initial:WorklistData;can:Can}){

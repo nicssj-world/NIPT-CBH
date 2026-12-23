@@ -4,7 +4,8 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {setPendingPolicy} from '../helpers/lab';
 import {registerEqaCase} from '../../packages/eqa/service';
 import * as batch from '../../packages/lab/batch';
-import {labWorklist} from '../../packages/lab/worklist';
+import {labWorklist,labWorklistPage} from '../../packages/lab/worklist';
+import {listP2Cases,getCase} from '../../packages/p2/service';
 import {markOutLab,cancelOutLab} from '../../packages/lab/out-lab';
 
 // Owner 2026-12-23 "ส่ง OUT LAB": a received sample sent to an outside lab leaves the lab task list; its PDF later links by HN only.
@@ -65,5 +66,32 @@ describe('ส่ง OUT LAB mark and cancel',()=>{
   const a=await receivedCase(f);
   await expect(f.run(t=>markOutLab(t,f.u.auditor,{attemptIds:[a.attemptId]}))).rejects.toMatchObject({status:403});
   expect(await stateOf(a.attemptId)).toBe('Ready');
+ });
+});
+
+describe('ส่ง OUT LAB is shown',()=>{
+ it('the registry lists a marked sample as testing with outLab true, and false after cancel',async()=>{
+  const a=await receivedCase(f);
+  const row=async()=>(await f.run(t=>listP2Cases(t,f.u.staff,{q:a.ln}))).cases.find(c=>c.id===a.caseId)!;
+  expect((await row()).outLab).toBe(false);
+  await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
+  expect(await row()).toMatchObject({status:'testing',outLab:true});
+  await f.run(t=>cancelOutLab(t,f.u.staff,{attemptId:a.attemptId}));
+  expect((await row()).outLab).toBe(false);
+ });
+ it('the case data carries who marked it and when',async()=>{
+  const a=await receivedCase(f);
+  expect((await f.run(t=>getCase(t,f.u.staff,a.caseId))).outLab).toBeNull();
+  await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
+  const c=await f.run(t=>getCase(t,f.u.staff,a.caseId));
+  expect(c.outLab).toMatchObject({attemptId:a.attemptId,markedBy:expect.any(String)});expect(Date.parse(c.outLab!.markedAt)).not.toBeNaN();
+ });
+ it('worklist counts leave a marked sample out of ready and decision',async()=>{
+  const a=await receivedCase(f);
+  const counts=async()=>(await f.run(t=>labWorklistPage(t,f.u.staff,{tab:'READY'}))).counts;
+  const before=await counts();
+  await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
+  const after=await counts();
+  expect(after.READY+after.GATE_BLOCKED).toBe(before.READY+before.GATE_BLOCKED-1);expect(after.DECISION).toBe(before.DECISION);
  });
 });

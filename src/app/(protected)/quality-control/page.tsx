@@ -17,7 +17,7 @@ const CONTROL_NAME:Record<string,string>={PC:"Positive Control",NC:"Negative Con
 // Owner 2026-12-15: an EQA report needs no approval and is never sent to HIS, so it is finished once it is issued; an older certified one reads the same.
 const ISSUED=["PendingCertification","CertifiedReleased"];
 const REPORT_STATE:Record<string,string>={Linked:"ฉบับร่าง",ValidationBlocked:"ฉบับร่าง (ติดเงื่อนไข)",PendingCertification:"ออกรายงานแล้ว",CertifiedReleased:"ออกรายงานแล้ว",Superseded:"ถูกแทนที่",Voided:"ยกเลิก"};
-const ATTEMPT:Record<string,string>={Ready:"พร้อมจัดเข้า Batch",Assigned:"จัดเข้า Batch แล้ว",InProgress:"กำลังตรวจ",QcFailed:"QC ไม่ผ่าน",AnalysisComplete:"วิเคราะห์เสร็จ",FinalQcAccepted:"ผ่าน QC สุดท้าย",Final:"ออกผลแล้ว"};
+const ATTEMPT:Record<string,string>={Ready:"พร้อมจัดเข้า Batch",Assigned:"จัดเข้า Batch แล้ว",InProgress:"กำลังตรวจ",QcFailed:"QC ไม่ผ่าน",AnalysisComplete:"วิเคราะห์เสร็จ",FinalQcAccepted:"ผ่าน QC สุดท้าย",Final:"ออกผลแล้ว",SentOutLab:"ส่ง OUT LAB"};
 const fmt=(v:string|null)=>v?displayBeDateTime(v):"—";
 
 export default async function QualityControlPage({searchParams}:{searchParams:Promise<Search>}){
