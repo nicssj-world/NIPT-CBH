@@ -82,17 +82,17 @@ describe('ส่ง OUT LAB is shown',()=>{
   await f.run(t=>cancelOutLab(t,f.u.staff,{attemptId:a.attemptId}));
   expect((await row()).outLab).toBe(false);
  });
- it('the case data carries who marked it and when',async()=>{
+ it('the case data carries when it was marked, not who',async()=>{
   const a=await receivedCase(f);
   expect((await f.run(t=>getCase(t,f.u.staff,a.caseId))).outLab).toBeNull();
   await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
   const c=await f.run(t=>getCase(t,f.u.staff,a.caseId));
-  expect(c.outLab).toMatchObject({attemptId:a.attemptId,markedBy:expect.any(String)});expect(Date.parse(c.outLab!.markedAt)).not.toBeNaN();
+  expect(c.outLab).toEqual({attemptId:a.attemptId,markedAt:expect.any(String)}); // Owner 2026-12-23: no name of who marked itexpect(Date.parse(c.outLab!.markedAt)).not.toBeNaN();
  });
- it('ANC sees ส่ง OUT LAB on the case but not who marked it',async()=>{
+ it('ANC sees ส่ง OUT LAB on the case with the time only',async()=>{
   const a=await receivedCase(f);await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
   const c=await f.run(t=>getCase(t,f.u.anc,a.caseId));
-  expect(c.outLab).toMatchObject({attemptId:a.attemptId,markedBy:null});expect(Date.parse(c.outLab!.markedAt)).not.toBeNaN();
+  expect(c.outLab).toEqual({attemptId:a.attemptId,markedAt:expect.any(String)});expect(Date.parse(c.outLab!.markedAt)).not.toBeNaN();
  });
  it('the case page offers ส่ง OUT LAB for a waiting sample, only to batch.assign users, and not once marked',async()=>{
   const a=await receivedCase(f);
