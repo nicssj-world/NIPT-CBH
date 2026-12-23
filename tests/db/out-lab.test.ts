@@ -87,6 +87,13 @@ describe('ส่ง OUT LAB is shown',()=>{
   const c=await f.run(t=>getCase(t,f.u.staff,a.caseId));
   expect(c.outLab).toMatchObject({attemptId:a.attemptId,markedBy:expect.any(String)});expect(Date.parse(c.outLab!.markedAt)).not.toBeNaN();
  });
+ it('the case page offers ส่ง OUT LAB for a waiting sample, only to batch.assign users, and not once marked',async()=>{
+  const a=await receivedCase(f);
+  expect(await f.run(t=>getCase(t,f.u.staff,a.caseId))).toMatchObject({canOutLab:true,outLabReady:a.attemptId});
+  expect(await f.run(t=>getCase(t,f.u.auditor,a.caseId))).toMatchObject({canOutLab:false,outLabReady:null});
+  await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
+  expect(await f.run(t=>getCase(t,f.u.staff,a.caseId))).toMatchObject({canOutLab:true,outLabReady:null});
+ });
  it('worklist counts leave a marked sample out of ready and decision',async()=>{
   const a=await receivedCase(f);
   const counts=async()=>(await f.run(t=>labWorklistPage(t,f.u.staff,{tab:'READY'}))).counts;

@@ -6,6 +6,7 @@ import {Dialog,Ln} from "../p2/shared";
 import {SampleActionCenter} from "./action-center";
 import {formatHisLn} from "./his-ln";
 import {LabelDialog} from "./label-dialog";
+import {OutLabDialog} from "./out-lab";
 import {labApi,failureText,bkk,gateText} from "./lab-api";
 import {type SortDirection} from "../../../packages/lab/receive-sort";
 import {LAB_SCREEN_DEFAULT_SORT,byLnHalosAsc} from "./lab-sort";
@@ -83,6 +84,7 @@ export function LabWorklist({initial,can}:{initial:WorklistData;can:Can}){
    :<>
     <div className="bulk-bar" aria-live="polite"><span>เลือก {chosen.length} รายการ{chosen.length>attempts.filter(a=>selected.has(a.attemptId)).length?` (รวมหน้าอื่น)`:""}</span>
      {can.labels&&<button className="button secondary" type="button" disabled={!chosen.length} onClick={()=>setDialog({type:"labels",samples:chosen})}>พิมพ์ฉลาก ({chosen.length})</button>}
+     {can.assign&&<button className="button secondary" type="button" disabled={!chosen.length} onClick={()=>setDialog({type:"outLab",samples:chosen})}>ส่ง OUT LAB ({chosen.length})</button>}
      {chosen.length>0&&<button className="button secondary" type="button" onClick={()=>setSelected(new Map())}>ล้างที่เลือก</button>}
      <span className="help">รายการที่พิมพ์ฉลากแล้วเป็นสีเทาและเลือกไม่ได้ — พิมพ์ซ้ำที่ปุ่ม “ฉลาก” ของแถวนั้น</span>
     </div>
@@ -107,6 +109,7 @@ export function LabWorklist({initial,can}:{initial:WorklistData;can:Can}){
   </section>
   {dialog?.type==="labels"&&<LabelDialog samples={(dialog.samples??[dialog.row as Attempt]).map(a=>({roundId:a.roundId,hisLn:a.hisLn,lnHalos:a.lnHalos,labelCode:a.labelCode,roundNumber:a.roundNumber,printed:a.labels.prints}))} onClose={()=>setDialog(null)} onPrinted={reload}/>}
   {dialog?.type==="center"&&<SampleActionCenter subject={{...(dialog.row as Attempt),sampleId:(dialog.row as Attempt).printedSampleId??(dialog.row as Attempt).labelCode,overallOrdinal:(dialog.row as Attempt).overallOrdinal??null,attemptNumber:(dialog.row as Attempt).attemptNumber}} can={{repeat:can.repeat,redraw:can.redraw,noCall:!!can.noCall}} onClose={()=>setDialog(null)} onDone={async msg=>{setStatus(msg);await reload();}}/>}
+  {dialog?.type==="outLab"&&<OutLabDialog samples={(dialog.samples??[dialog.row as Attempt]).map(a=>({attemptId:a.attemptId,label:a.lnHalos??formatHisLn(a.hisLn)}))} onClose={()=>setDialog(null)} onDone={async msg=>{setStatus(msg);await reload();}}/>}
   {dialog?.type==="assign"&&<AssignDialog attempts={dialog.samples!} onClose={()=>setDialog(null)} onDone={async msg=>{setDialog(null);setStatus(msg);await reload();}}/>}
   {dialog&&dialog.type==="accept"&&<SampleAcceptanceDialog row={dialog.row as Attempt} onClose={()=>setDialog(null)} onDone={async msg=>{setStatus(msg);await reload();}}/>}
   {dialog&&["urgent","hold","repeat","redraw","receive","recover","cancelRedraw","repeatLibrary","repeatExtraction","noCall","confirmFailure"].includes(dialog.type)&&<ActionDialog operational={!!data.operational} type={dialog.type} row={dialog.row!} onClose={()=>setDialog(null)} onDone={async msg=>{setStatus(msg);await reload();}}/>}
@@ -118,6 +121,7 @@ function RowActions({a,can,open}:{a:Attempt;can:Can;open:(type:string)=>void}){
  return <div className="row-actions">
   {can.labels&&a.lnHalos&&<button className="button small secondary" type="button" onClick={()=>open("labels")}>ฉลาก</button>}
   {can.assign&&["Ready"].includes(a.attemptState)&&<button className="button small secondary" type="button" onClick={()=>open("urgent")}>{a.urgent?"ยกเลิกด่วน":"ด่วน"}</button>}
+  {can.assign&&a.attemptState==="Ready"&&<button className="button small secondary" type="button" onClick={()=>open("outLab")}>ส่ง OUT LAB</button>}
   {can.hold&&["Ready","Assigned","InProgress"].includes(a.attemptState)&&<button className="button small secondary" type="button" onClick={()=>open("hold")}>{a.hold?"ปลด Hold":"Hold"}</button>}
   {center&&<button className="button small" type="button" aria-haspopup="dialog" onClick={()=>open("center")}>จัดการตัวอย่าง</button>}
   {!center&&!waitingNoCall&&can.redraw&&a.attemptState==="Ready"&&<button className="button small secondary" type="button" onClick={()=>open("redraw")}>Re-Sampling</button>}
