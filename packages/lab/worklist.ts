@@ -93,7 +93,7 @@ async function readWorklist(db:Queryable,user:Staff,raw:unknown,tuning:ScanTunin
  const migrationExclusion=await migrationImportedExclusion(db);
  const attemptIdsSql=ATTEMPT_IDS+migrationExclusion,attemptsSql=ATTEMPTS+migrationExclusion;
  // Counts that need no per-attempt facts.
- const c=(await db.query<{ready:number;in_batch:number;decision:number;completed:number}>(`SELECT count(*) FILTER (WHERE a.state='Ready')::int ready,count(*) FILTER (WHERE a.state IN ('Assigned','InProgress'))::int in_batch,count(*) FILTER (WHERE a.state NOT IN ('Ready','Assigned','InProgress','AnalysisComplete','FinalQcAccepted','Final'))::int decision,count(*) FILTER (WHERE a.state IN ('AnalysisComplete','FinalQcAccepted','Final'))::int completed ${attemptIdsSql}`,[scope])).rows[0];
+ const c=(await db.query<{ready:number;in_batch:number;decision:number;completed:number}>(`SELECT count(*) FILTER (WHERE a.state='Ready')::int ready,count(*) FILTER (WHERE a.state IN ('Assigned','InProgress'))::int in_batch,count(*) FILTER (WHERE a.state NOT IN ('Ready','Assigned','InProgress','AnalysisComplete','FinalQcAccepted','Final','SentOutLab'))::int decision,count(*) FILTER (WHERE a.state IN ('AnalysisComplete','FinalQcAccepted','Final'))::int completed ${attemptIdsSql}`,[scope])).rows[0];
  const expectedFrom=`FROM specimen_round_current r JOIN nipt_case c ON c.id=r.case_id AND c.current_round_id=r.id JOIN case_ln l ON l.id=r.case_ln_id JOIN redraw_request d ON d.id=r.redraw_request_id
   WHERE r.round_number>=2 AND r.state='Expected' AND (COALESCE(${FIRST_UNIT}::text,'')||':'||c.registration_origin)=ANY($1::text[])`;
  const missingFrom=`FROM specimen_round_current r JOIN nipt_case c ON c.id=r.case_id AND c.current_round_id=r.id JOIN case_ln l ON l.id=r.case_ln_id
@@ -129,7 +129,7 @@ async function readWorklist(db:Queryable,user:Staff,raw:unknown,tuning:ScanTunin
   attempts=ids.flatMap(id=>{const r=byId.get(id);return r&&caseVisible(user,r)?[worklistRow(r,policy)]:[];});
  }else if(f.tab==='IN_BATCH'||f.tab==='DECISION'||f.tab==='COMPLETED'){
   const values:unknown[]=[scope],p=(v:unknown)=>{values.push(v);return '$'+values.length;};
-  const where=[f.tab==='IN_BATCH'?"a.state IN ('Assigned','InProgress')":f.tab==='COMPLETED'?"a.state IN ('AnalysisComplete','FinalQcAccepted','Final')":"a.state NOT IN ('Ready','Assigned','InProgress','AnalysisComplete','FinalQcAccepted','Final')"];
+  const where=[f.tab==='IN_BATCH'?"a.state IN ('Assigned','InProgress')":f.tab==='COMPLETED'?"a.state IN ('AnalysisComplete','FinalQcAccepted','Final')":"a.state NOT IN ('Ready','Assigned','InProgress','AnalysisComplete','FinalQcAccepted','Final','SentOutLab')"];
   if(q){const t=p(q);where.push(`(strpos(lower(l.ln),${t})>0 OR strpos(lower(COALESCE(n.ln_halos,'')),${t})>0 OR strpos(lower(COALESCE(a.printed_sample_id,'')),${t})>0 OR strpos(lower(COALESCE(b.run_label,'')),${t})>0
    OR strpos(lower(COALESCE(n.ln_halos,'')||CASE WHEN ${TWINS} THEN 'D' ELSE '' END||CASE WHEN n.original_round_id IS NOT NULL THEN 'R' ELSE '' END),${t})>0)`);}
   if(f.round!=='ALL')where.push(f.round==='S1'?'r.round_number=1':'r.round_number>1');
