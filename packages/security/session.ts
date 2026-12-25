@@ -16,11 +16,11 @@ export function equalToken(a: string, b: string): boolean {
 }
 let dummyHash: Promise<string> | undefined;
 
-type UserRow = { id: string; username: string; password_hash: string; enabled: boolean; failed_count: number; locked_until: Date | string | null };
+type UserRow = { id: string; username: string; version: number; password_hash: string; enabled: boolean; must_change_password: boolean; failed_count: number; locked_until: Date | string | null };
 // Caller transaction owns row locks. Failure counters must be committed even when login fails.
-export async function authenticate(db: Queryable, username: string, password: string, now = new Date()): Promise<{ userId: string; token: string; csrf: string } | null> {
+export async function verifyLoginCredentials(db: Queryable, username: string, password: string, mode: 'browser' | 'report-center', now = new Date()): Promise<{ id: string; username: string; version: number } | null> {
   const name = username.trim().toLowerCase();
-  const found = await db.query<UserRow>("SELECT * FROM app_user WHERE username=$1 FOR UPDATE", [name]);
+  const found = await db.query<UserRow>("SELECT id,username,version,password_hash,enabled,must_change_password,failed_count,locked_until FROM app_user WHERE username=$1 FOR UPDATE", [name]);
   const user = found.rows[0];
   dummyHash ??= hashPassword(token());
   const valid = await verifyPassword(user?.password_hash ?? await dummyHash, password);
@@ -30,7 +30,14 @@ export async function authenticate(db: Queryable, username: string, password: st
     await db.query("UPDATE app_user SET failed_count=$2,locked_until=$3 WHERE id=$1", [user.id, count, count >= LOCKOUT_ATTEMPTS ? new Date(now.getTime() + LOCKOUT_MS) : null]);
     return null;
   }
+  if (user.must_change_password && mode === 'report-center') return null;
   await db.query("UPDATE app_user SET failed_count=0,locked_until=NULL,last_login_at=$2 WHERE id=$1", [user.id,now]);
+  return { id: user.id, username: user.username, version: user.version };
+}
+
+export async function authenticate(db: Queryable, username: string, password: string, now = new Date()): Promise<{ userId: string; token: string; csrf: string } | null> {
+  const user = await verifyLoginCredentials(db, username, password, 'browser', now);
+  if (!user) return null;
   const sessionToken = token(), csrf = token();
   await db.query("INSERT INTO app_session(user_id,token_hash,csrf_hash,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$4,$5,$6)", [user.id, digest(sessionToken), digest(csrf), now, new Date(now.getTime() + IDLE_MS), new Date(now.getTime() + ABSOLUTE_MS)]);
   return { userId: user.id, token: sessionToken, csrf };

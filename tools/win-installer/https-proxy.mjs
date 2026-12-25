@@ -13,7 +13,13 @@ const server=https.createServer({pfx:readFileSync(process.env.NIPT_TLS_PFX),pass
   try{const body=readFileSync(certFile);response.writeHead(200,{'content-type':'application/pkix-cert','content-disposition':'attachment; filename="nipt-cbh-certificate.cer"','cache-control':'no-store','x-content-type-options':'nosniff'});response.end(body);}catch{response.writeHead(404);response.end();}
   return;
  }
- const upstream=http.request({hostname:'127.0.0.1',port:upstreamPort,path:request.url,method:request.method,headers:{...request.headers,'x-forwarded-proto':'https','x-forwarded-host':request.headers.host}},reply=>{
+ const headers={...request.headers,'x-forwarded-proto':'https','x-forwarded-host':request.headers.host};
+ // Strip caller input on every path. Supply the local credential only for the three exact TLS routes.
+ delete headers['x-nipt-report-center-hop'];
+ if(request.method==='POST' && /^\/api\/integrations\/report-center\/v1\/(lookup|verify|status)$/.test(request.url??'') && process.env.NIPT_REPORT_CENTER_PROXY_KEY){
+  headers['x-nipt-report-center-hop']=process.env.NIPT_REPORT_CENTER_PROXY_KEY;
+ }
+ const upstream=http.request({hostname:'127.0.0.1',port:upstreamPort,path:request.url,method:request.method,headers},reply=>{
   response.writeHead(reply.statusCode??502,reply.headers);reply.pipe(response);
  });
  upstream.on('error',()=>{if(!response.headersSent)response.writeHead(502);response.end();});
