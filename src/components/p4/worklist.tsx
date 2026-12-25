@@ -38,6 +38,10 @@ const DEFAULT_PARAMS:Params={tab:"READY",q:"",round:"ALL",unprinted:false,urgent
 const STATE:Record<string,string>={Ready:"พร้อม",Assigned:"จัดเข้า Batch",InProgress:"กำลังปฏิบัติ",QcFailed:"QC ไม่ผ่าน",Stopped:"หยุด",BatchCancelled:"Batch ถูกยกเลิก",Superseded:"ถูกแทนที่",AnalysisComplete:"วิเคราะห์เสร็จ",FinalQcAccepted:"ผ่าน QC สุดท้าย",Final:"ออกผลแล้ว",SentOutLab:"ส่ง OUT LAB"};
 const SOURCE:Record<string,string>={HIS_PET_RECEIPT:"รับใน HIS",NIPT_LOCAL_RECEIPT:"รับใน NIPT"};
 
+/** Owner 2026-12-25: any row can be ticked by hand, a printed one too (to send it with ส่ง OUT LAB (n)); the label dialog starts with only unprinted rows ticked. */
+export const rowTickable=():boolean=>true;
+/** "เลือกทั้งหมด" (Owner 2026-11-11): only rows with LN Halos whose labels are not printed yet. */
+export const selectAllTickable=(a:{lnHalos:string|null;labels:{prints:number}})=>!!a.lnHalos&&a.labels.prints===0;
 export function LabWorklist({initial,can}:{initial:WorklistData;can:Can}){
  const [data,setData]=useState(initial),[params,setParams]=useState(DEFAULT_PARAMS),[typed,setTyped]=useState(""),[loading,setLoading]=useState(false);
  const [selected,setSelected]=useState<Map<string,Attempt>>(new Map()),[dialog,setDialog]=useState<null|{type:string;row?:Attempt|Expected|Missing;samples?:Attempt[]}>(null),[status,setStatus]=useState("");
@@ -56,12 +60,13 @@ export function LabWorklist({initial,can}:{initial:WorklistData;can:Can}){
  const change=(patch:Partial<Params>)=>setParams(p=>({...p,...patch,page:1}));
  async function reload(){setSelected(new Map());await fetchPage(paramsRef.current);}
  const tab=data.tab,sort=data.filters.sort;
- // Owner 2026-11-11: row ticks choose the samples whose labels are printed. A sample whose labels are already printed is greyed out and cannot be ticked
+ // Owner 2026-11-11: row ticks choose the samples whose labels are printed. A sample whose labels are already printed is greyed out; since 2026-12-25 it can
+ // still be ticked by hand (for ส่ง OUT LAB), "เลือกทั้งหมด" leaves it out, and the label dialog starts with it unticked
  // (its own "ฉลาก" button still reprints it); a sample with no LN Halos has nothing to print. Print order = LN Halos ascending, kept across pages.
  const chosen=useMemo(()=>[...selected.values()].sort(byLnHalosAsc),[selected]);
  const attempts=data.attempts;
- const tickable=(a:Attempt)=>!!a.lnHalos&&a.labels.prints===0;
- const toggle=(a:Attempt)=>setSelected(m=>{const n=new Map(m);if(n.has(a.attemptId))n.delete(a.attemptId);else if(tickable(a))n.set(a.attemptId,a);return n;});
+ const tickable=selectAllTickable;
+ const toggle=(a:Attempt)=>setSelected(m=>{const n=new Map(m);if(n.has(a.attemptId))n.delete(a.attemptId);else if(rowTickable())n.set(a.attemptId,a);return n;});
  const tickableShown=attempts.filter(tickable),allShown=tickableShown.length>0&&tickableShown.every(a=>selected.has(a.attemptId));
 
  const goPage=(n:number)=>{setParams(p=>({...p,page:n}));setTimeout(()=>panel.current?.scrollIntoView({block:"start"}),0);};
@@ -93,7 +98,7 @@ export function LabWorklist({initial,can}:{initial:WorklistData;can:Can}){
      <caption className="sr-only">รายการตัวอย่าง เรียงตามวันที่/เวลารับสิ่งส่งตรวจ ({sort==="asc"?"เก่าไปใหม่ — FIFO":"ใหม่ไปเก่า"})</caption>
      <thead><tr><th scope="col"><label className="table-check-target"><input type="checkbox" aria-label="เลือกทั้งหมดที่ยังไม่พิมพ์ฉลาก" disabled={!tickableShown.length} checked={allShown} onChange={()=>setSelected(m=>{const n=new Map(m);if(allShown)for(const a of tickableShown)n.delete(a.attemptId);else for(const a of tickableShown)n.set(a.attemptId,a);return n;})}/></label></th><th scope="col">LN Halos / Sample ID</th><th scope="col">LN / HN</th><th scope="col" aria-sort={sort==="asc"?"ascending":"descending"}><button type="button" className="sort-button" aria-label={`วันที่/เวลารับสิ่งส่งตรวจ เรียง${sort==="asc"?"เก่าไปใหม่":"ใหม่ไปเก่า"} กดเพื่อสลับ`} onClick={()=>change({sort:sort==="asc"?"desc":"asc"})}>วันที่/เวลารับ <span aria-hidden="true">{sort==="asc"?"↑":"↓"}</span></button></th><th scope="col">รอบ</th><th scope="col">สถานะ / เงื่อนไข</th><th scope="col">ฉลาก</th><th scope="col">Batch</th><th scope="col">จัดการ</th></tr></thead>
      <tbody>{attempts.map(a=><tr key={a.attemptId} className={`spec-row spec-${specimenTone(a)}${selected.has(a.attemptId)?" selected":""}${a.labels.prints>0?" label-printed":""}`}>
-      <td><label className="table-check-target"><input type="checkbox" aria-label={`เลือก LN ${formatHisLn(a.hisLn)}`} title={a.labels.prints>0?"พิมพ์ฉลากแล้ว — พิมพ์ซ้ำที่ปุ่ม “ฉลาก” ของแถวนี้":!a.lnHalos?"ยังไม่มี LN Halos":undefined} disabled={!tickable(a)} checked={selected.has(a.attemptId)} onChange={()=>toggle(a)}/></label></td>
+      <td><label className="table-check-target"><input type="checkbox" aria-label={`เลือก LN ${formatHisLn(a.hisLn)}`} title={a.labels.prints>0?"พิมพ์ฉลากแล้ว — พิมพ์ซ้ำที่ปุ่ม “ฉลาก” ของแถวนี้":!a.lnHalos?"ยังไม่มี LN Halos":undefined} disabled={!rowTickable()} checked={selected.has(a.attemptId)} onChange={()=>toggle(a)}/></label></td>
       <td><span className="mono strong">{a.labelCode??"—"}</span>{a.printedSampleId&&<div className={`mono small${a.exceptional?" task-exceptional":""}`}>{a.printedSampleId}</div>}{a.pregnancy==="Twins"&&<span className="badge">ครรภ์แฝด (D)</span>}</td>
       <td className="ln-hn-cell"><button type="button" className="ln-button" aria-haspopup="dialog" aria-label={`จัดการตัวอย่าง LN ${formatHisLn(a.hisLn)}`} onClick={()=>setDialog({type:"center",row:a})}><Ln value={a.hisLn}/></button><div className="small muted">HN {a.hn??"—"}</div></td>
       <td className="receive-time">{a.receivedAt?bkk(a.receivedAt):"— / ยังไม่รับ"}<div className="small muted">{SOURCE[a.receivedSource??""]??""}</div></td><td>รอบที่ {a.roundNumber}{a.roundNumber>1&&<span className="badge warning">เจาะซ้ำ</span>}{a.repeat&&<span className="badge warning">ตรวจซ้ำ #{a.attemptNumber} {a.repeat.level==="RE_LIBRARY"?"Re-Library":a.repeat.level==="RE_EXTRACTION"?"Re-extraction":""}</span>}</td>

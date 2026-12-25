@@ -81,7 +81,7 @@ test("P4 journey: labels (4 stickers/8 halves) → batch → plan check → fina
  // Reprint requires a reason and never issues a number.
  await page.getByLabel("ค้นหา LN / HN / LN Halos / Sample ID / Run").fill("");
  // Owner 2026-11-11: row ticks choose the samples to print; a sample whose labels are already printed is greyed out and cannot be ticked.
- const printedRow=page.getByRole("row",{name:new RegExp(cases[0].ln)});await expect(printedRow).toHaveClass(/label-printed/);await expect(printedRow.getByRole("checkbox")).toBeDisabled();
+ const printedRow=page.getByRole("row",{name:new RegExp(cases[0].ln)});await expect(printedRow).toHaveClass(/label-printed/);await expect(printedRow.getByRole("checkbox")).toBeEnabled(); // Owner 2026-12-25: tickable by hand for ส่ง OUT LAB
  await page.getByRole("row",{name:new RegExp(cases[1].ln)}).getByRole("checkbox").check();
  await expect(page.getByText("เลือก 1 รายการ",{exact:true})).toBeVisible();
  await page.locator(".bulk-bar").getByRole("button").first().click();
