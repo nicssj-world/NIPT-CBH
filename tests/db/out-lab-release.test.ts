@@ -15,6 +15,8 @@ import {saveSystemSetting} from '../../packages/settings/direct';
 import {SETTINGS} from '../../packages/settings/catalog';
 import {syntheticProfile} from '../../packages/p6/res';
 import {markOutLab} from '../../packages/lab/out-lab';
+import {actionCenter} from '../../packages/lab/intake';
+import {nhsoBoard} from '../../packages/results/nhso-entry';
 import type {ReportSpec} from '../../tools/his-simulator/result-pdf';
 
 // Owner 2026-12-23 (ส่ง OUT LAB): after the PDF comes back the flow is the one every result has — import, "รออนุมัติผลและส่ง HIS",
@@ -28,6 +30,8 @@ async function imported(f:F,spec:ReportSpec){
  return intakeId;
 }
 const stateOf=async(f:F,id:string)=>(await f.db.query<{state:string}>('SELECT state FROM analytical_attempt WHERE id=$1',[id])).rows[0].state;
+// Owner 2026-12-25: a ส่ง OUT LAB result is never listed on the สปสช. entry page (any tab).
+const nhsoIds=async(f:F)=>{const ids:string[]=[];for(const tab of ['PENDING','DONE','NOT_NHSO'] as const)ids.push(...(await f.run(t=>nhsoBoard(t,f.admin,{tab}))).rows.map(r=>r.resultId));return ids;};
 const rv=async(f:F,id:string)=>(await f.db.query<{row_version:number}>('SELECT row_version FROM result_report_version WHERE id=$1',[id])).rows[0].row_version;
 
 it('a marked sample goes import -> รออนุมัติผลและส่ง HIS -> ส่ง HIS -> CFS + RES, becomes Final and shows in ดูผลตรวจ',async()=>{
@@ -60,6 +64,7 @@ it('a marked sample goes import -> รออนุมัติผลและส
   // ดูผลตรวจ: the released round carries the parsed values like any result.
   const view=JSON.stringify(await f.run(t=>ancCaseResults(t,f.admin,w.caseId)));
   expect(view).toContain('Low Risk');expect(view).toContain(releaseId);
+  expect(await nhsoIds(f)).not.toContain(releaseId);
  }finally{vi.unstubAllEnvs();await f.close();await fs.rm(out,{recursive:true,force:true});}
 },300000);
 
@@ -85,3 +90,24 @@ it('an outside-lab result still needs the abnormal tick, and unlinking before �
  }finally{vi.unstubAllEnvs();await f.close();}
 },300000);
 
+
+it('ส่ง OUT LAB from the Action Center for a sample on a Task List: the outside PDF links by HN, is sent to HIS, the sample becomes Final, not on the สปสช. page',async()=>{
+ const f=await task3Fixture(BATCHED);
+ try{
+  const b=(await f.db.query<{id:string;case_id:string;round_id:string;state:string}>("SELECT a.id,a.case_id,a.round_id,a.state FROM analytical_attempt a JOIN nipt_case c ON c.id=a.case_id JOIN p2_case_identity i ON i.case_id=c.id WHERE i.hn=$1",[BATCHED[0].hn])).rows[0];
+  expect(['Assigned','InProgress']).toContain(b.state);
+  const r=await f.run(t=>actionCenter(t,f.u.staff,{attemptId:b.id,kind:'OUT_LAB',stage:'ABNORMAL_RESULT',reasonCode:'ABNORMAL_RESULT',note:'SYNTHETIC abnormal, send to the outside lab'})) as {attemptId:string};
+  expect(await stateOf(f,b.id)).toBe('Superseded');expect(await stateOf(f,r.attemptId)).toBe('SentOutLab');
+  const intakeId=await imported(f,outsidePdf(BATCHED[0].hn));
+  const p=(await f.run(t=>previewCompletion(t,f.admin,{intakeIds:[intakeId]}))).items[0];
+  expect(p).toMatchObject({ready:true,reasons:[]});expect(p.candidate!.attempt.id).toBe(r.attemptId);
+  const done=await f.run(t=>confirmCompletion(t,f.admin,{idempotencyKey:randomUUID(),abnormalAcknowledged:false,items:[{intakeId,caseId:b.case_id,roundId:b.round_id,attemptId:r.attemptId}]}));
+  expect(done.items[0]).toMatchObject({outcome:'PendingCertification'});
+  const versionId=done.items[0].versionId!;
+  const sent=await f.run(async t=>sendToHis(t,f.admin,{idempotencyKey:randomUUID(),reviewConfirmed:true,abnormalAcknowledged:false,items:[{versionId,expectedRowVersion:await rv(f,versionId)}]}));
+  expect(sent.items[0]).toMatchObject({outcome:'CertifiedReleased'});
+  expect(await stateOf(f,r.attemptId)).toBe('Final');
+  const releaseId=(await f.db.query<{id:string}>("SELECT id FROM result_release WHERE version_id=$1 AND state='Active'",[versionId])).rows[0].id;
+  expect(await nhsoIds(f)).not.toContain(releaseId);
+ }finally{vi.unstubAllEnvs();await f.close();}
+},300000);

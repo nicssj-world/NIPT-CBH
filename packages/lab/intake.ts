@@ -179,6 +179,27 @@ export async function orderRepeat(db:Queryable,user:Staff,input:unknown,internal
  return {repeatOrderId:order,attemptId:child,attemptNumber:n,printedSampleId:candidatePrintedId(fresh).id,printedIdStatus:candidatePrintedId(fresh).status};
 }
 
+/** ส่ง OUT LAB from the Action Center (Owner 2026-12-25): our attempt is superseded like a Re-Library (its HALOS result is never reported) and a new
+ *  attempt of the same round is created already marked ส่ง OUT LAB; the outside PDF is the only result. Its repeat order (level OUT_LAB) is closed at
+ *  once, so no repeat stays open. Not bound by the S1 repeat limit: nothing more is done in our lab. Called only from actionCenter. */
+async function orderOutLabAttempt(db:Queryable,user:Staff,d:{attemptId:string;reasonCode:string;note:string},abnormalAnalysed:boolean){
+ const a=await lockedAttempt(db,user,d.attemptId);
+ if(a.no_call_selected)throw new LabError('NO_CALL_AWAITING_EXTERNAL_PDF',409);
+ if(a.registration_origin==='HISTORICAL'||(await db.query('SELECT 1 FROM eqa_case WHERE case_id=$1',[a.case_id])).rows.length)throw new LabError('OUT_LAB_NOT_ALLOWED_FOR_CASE',409);
+ const analysed=abnormalAnalysed&&a.attempt_state==='FinalQcAccepted';
+ if(!analysed&&!['QcFailed','Stopped','BatchCancelled'].includes(a.attempt_state))throw new LabError('OUT_LAB_ACTION_REQUIRES_LAB_WORK',409);
+ if(a.current_round_id!==a.round_id||!['ReceivedInHIS','ReceivedInNIPT'].includes(a.round_state))throw new LabError('REPEAT_REQUIRES_CURRENT_RECEIVED_ROUND',409);
+ if(a.repeat_order_id&&a.repeat_state==='RepeatInProgress')await db.query("UPDATE repeat_work_order SET state='RepeatFailed',closed_by=$2,closed_at=now(),close_reason=$3 WHERE id=$1",[a.repeat_order_id,user.id,'CHILD_'+a.attempt_state.toUpperCase()]);
+ const order=(await db.query<{id:string}>("INSERT INTO repeat_work_order(case_id,round_id,reason_code,state,parent_attempt_id,level,note,requested_by,closed_by,closed_at,close_reason) VALUES($1,$2,$3,'Completed',$4,'OUT_LAB',$5,$6,$6,now(),'OUT_LAB')RETURNING id",[a.case_id,a.round_id,d.reasonCode,a.attempt_id,d.note,user.id])).rows[0].id;
+ const n=(await db.query<{n:number}>('SELECT max(attempt_number)+1 n FROM analytical_attempt WHERE round_id=$1',[a.round_id])).rows[0].n;
+ const child=(await db.query<{id:string}>("INSERT INTO analytical_attempt(case_id,round_id,attempt_number,repeat_order_id,state) VALUES($1,$2,$3,$4,'Ready') RETURNING id",[a.case_id,a.round_id,n,order])).rows[0].id;
+ await setAttemptState(db,user,{id:a.attempt_id,case_id:a.case_id,state:a.attempt_state},'Superseded',{repeatOrderId:order,childAttemptId:child,reason:'OUT_LAB'},analysed?{qcFailedStage:'ABNORMAL_RESULT'}:{});
+ await setAttemptState(db,user,{id:child,case_id:a.case_id,state:'Ready'},'SentOutLab',{reason:'OUT_LAB',parentAttemptId:a.attempt_id});
+ await attemptEvent(db,user,{attemptId:child,caseId:a.case_id,type:'OUT_LAB_SET',reason:'ส่งตรวจที่แล็บภายนอก (ส่ง OUT LAB จาก Action Center)',details:{parentAttemptId:a.attempt_id,reasonCode:d.reasonCode,note:d.note}});
+ await audit(db,user,'LAB_OUT_LAB_SET','analytical_attempt',child,{reasonCode:d.reasonCode,count:n});
+ return {attemptId:child,attemptNumber:n};
+}
+
 /** "ยกเลิกคำสั่งตรวจซ้ำ" (Owner 2026-11-17): a repeat ordered by mistake is removed as if never ordered, while its new attempt is not on a
  *  Task List yet; the earlier attempt goes back to the state it had before that action (migration 230 decides and refuses everything else). */
 export async function cancelRepeat(db:Queryable,user:Staff,input:unknown){
@@ -299,12 +320,18 @@ const ACTION_REASON_TEXT:Record<string,string>={QC1_LOW:'QC1 ต่ำกว่�
  *  Free text is mandatory only for an override that creates a 5th or later attempt; otherwise the selected reason is the note. */
 export async function actionCenter(db:Queryable,user:Staff,input:unknown){
  await assertSession(db,user);
- const d=z.strictObject({attemptId:uuid,kind:z.enum(['RE_LIBRARY','RE_EXTRACTION','RE_SAMPLING','NO_CALL']),stage:z.enum(FAILURE_STAGES).optional(),
+ const d=z.strictObject({attemptId:uuid,kind:z.enum(['RE_LIBRARY','RE_EXTRACTION','RE_SAMPLING','NO_CALL','OUT_LAB']),stage:z.enum(FAILURE_STAGES).optional(),
   reasonCode:z.string().max(40).optional(),note:z.string().trim().max(500).optional()}).parse(input);
  const a=await lockedAttempt(db,user,d.attemptId);
  const reasonLabel=d.reasonCode?ACTION_REASON_TEXT[d.reasonCode]:undefined;
  if(d.reasonCode&&!reasonLabel)throw new LabError('REASON_CODE_INVALID',422);
  const override=['RE_LIBRARY','RE_EXTRACTION'].includes(d.kind)&&a.overall_ordinal>=4;
+ // ส่ง OUT LAB (Owner 2026-12-25): same permission as the ส่ง OUT LAB button; a sample not yet on a Task List uses that button instead.
+ if(d.kind==='OUT_LAB'){
+  need(user,'batch.assign','write');
+  if(a.attempt_state==='Ready')throw new LabError('OUT_LAB_ACTION_REQUIRES_LAB_WORK',409);
+  if(!d.reasonCode||!(REPEAT_REASONS as readonly string[]).includes(d.reasonCode))throw new LabError('REASON_CODE_INVALID',422);
+ }
 
  const note=d.note&&d.note.length>=8?d.note:`${reasonLabel??'เลือกจาก Action Center'} (เลือกจากรายการ)`;
  const live=['Assigned','InProgress'].includes(a.attempt_state);
@@ -316,7 +343,7 @@ export async function actionCenter(db:Queryable,user:Staff,input:unknown){
  // NOT sent is repeated from here too. Nothing sent may be repeated (Owner's choice). The unsent report stays and is listed under
  // "ต้องจัดการ" as ATTEMPT_REPEATED with the discard button (release-queue), so no step is left without a way on.
  let abnormalAnalysed=false;
- if(['AnalysisComplete','FinalQcAccepted'].includes(a.attempt_state)&&(d.kind==='RE_LIBRARY'||d.kind==='RE_EXTRACTION')){
+ if(['AnalysisComplete','FinalQcAccepted'].includes(a.attempt_state)&&(d.kind==='RE_LIBRARY'||d.kind==='RE_EXTRACTION'||d.kind==='OUT_LAB')){
   if(d.stage!=='ABNORMAL_RESULT')throw new LabError('ABNORMAL_RESULT_STAGE_REQUIRED',422);
   need(user,'qc.record');
   if((await db.query("SELECT 1 FROM result_release r JOIN result_report_version v ON v.id=r.version_id WHERE v.attempt_id=$1 AND r.state='Active'",[a.attempt_id])).rows.length)throw new LabError('ABNORMAL_RESULT_ALREADY_SENT',409);
@@ -327,6 +354,7 @@ export async function actionCenter(db:Queryable,user:Staff,input:unknown){
   else abnormalAnalysed=true;
  }
  if(d.kind==='NO_CALL')return {kind:d.kind,...await noCall(db,user,{attemptId:a.attempt_id,note})};
+ if(d.kind==='OUT_LAB')return {kind:d.kind,...await orderOutLabAttempt(db,user,{attemptId:a.attempt_id,reasonCode:d.reasonCode!,note},abnormalAnalysed)};
  if(d.kind==='RE_SAMPLING'){
   if(!d.reasonCode||!(REDRAW_REASONS as readonly string[]).includes(d.reasonCode))throw new LabError('REASON_CODE_INVALID',422);
   return {kind:d.kind,...await orderRedraw(db,user,{caseId:a.case_id,reasonCode:d.reasonCode,note})};

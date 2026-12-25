@@ -213,7 +213,7 @@ export function LabBench({batchId,canWrite,initialStage="QC"}:{batchId:string;ca
     <button data-worksheet-save type="button" className="button" disabled={!canWrite||busy||!data.finalized||!pool||typeof values['pool.concentration']!=='number'} title={typeof values['pool.concentration']!=='number'?'กรอกความเข้มข้น Pool Library ก่อน':undefined} onClick={()=>void saveQc2()}><LabIcon name="save"/>บันทึก QC2</button></>}
    {tab==='SEQ'&&<button data-worksheet-save type="button" className="button" disabled={!canWrite||busy||!dirty} onClick={()=>void saveDraftOnly('บันทึก Seq Task-G50 แล้ว')}><LabIcon name="save"/>บันทึก</button>}
   </div></footer>}
-  {center&&<SampleActionCenter subject={center} can={{repeat:!!data?.canRepeat,redraw:!!data?.canRedraw,noCall:!!data?.canNoCall}} onClose={()=>setCenter(null)} onDone={async message=>{setNotice(message);await reload();}}/>}
+  {center&&<SampleActionCenter subject={center} can={{repeat:!!data?.canRepeat,redraw:!!data?.canRedraw,noCall:!!data?.canNoCall,outLab:!!data?.canOutLab}} onClose={()=>setCenter(null)} onDone={async message=>{setNotice(message);await reload();}}/>}
   {poolAmount!==null&&<Dialog title="Pooling amount (pmol)" onClose={()=>{if(!busy)setPoolAmount(null);}}><form className="stack" onSubmit={e=>{e.preventDefault();void confirmPoolAmount();}}>
    <label className="field"><span>Pooling amount (pmol)</span><input autoFocus type="text" inputMode="decimal" value={poolAmount} disabled={busy} onChange={e=>{if(/^\d*(\.\d*)?$/.test(e.target.value))setPoolAmount(e.target.value);}} required aria-describedby="pool-amount-help"/></label>
    <p id="pool-amount-help" className="help">ค่าเริ่มต้น 16 pmol ใช้คำนวณ Volume และ Desired Total Volume</p>

@@ -49,7 +49,9 @@ const ROWS_SQL=`WITH subj AS (
  LEFT JOIN LATERAL (SELECT x.kind,x.at,x.actor_id FROM nhso_result_entry_event x WHERE (r.source='RELEASE' AND x.release_id=r.subject_id) OR (r.source='HISTORICAL' AND x.version_id=r.subject_id) ORDER BY x.sequence DESC LIMIT 1) e ON true
  LEFT JOIN app_user u ON u.id=e.actor_id
  WHERE c.registration_origin<>'HISTORICAL'
-  AND NOT EXISTS(SELECT 1 FROM eqa_case q WHERE q.case_id=r.case_id)`;
+  AND NOT EXISTS(SELECT 1 FROM eqa_case q WHERE q.case_id=r.case_id)
+  /* Owner 2026-12-25: a result received from an outside lab (ส่ง OUT LAB) is not entered into สปสช. */
+  AND NOT EXISTS(SELECT 1 FROM result_qc5_review o WHERE o.version_id=r.version_id AND o.out_lab)`;
 
 /** Owner 2026-11-09: only an explicit "self-pay / เรียกเก็บ" entitlement stays out. A case that chose neither (blank, paper request from the Lab, unrecognised text)
  *  is treated as สปสช.; staff can mark it "not สปสช." on this page. Only cases the user may see. */

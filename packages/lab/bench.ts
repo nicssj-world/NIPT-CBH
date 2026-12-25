@@ -36,7 +36,7 @@ export async function benchSource(db:Queryable,user:Staff,batchId:string,deps:Wo
 export async function benchWorkspace(db:Queryable,user:Staff,batchId:string,deps:WorkbookDeps){
  const s=await benchSource(db,user,uuid.parse(batchId),deps);
  const actualPooling=(await db.query<{id:string;members:{slot:number;pooled:boolean;actualVolume?:number;reason?:string}[];note:string;current:boolean}>(`SELECT id,members,note,lab_actual_pooling_current(id) current FROM lab_actual_pooling WHERE batch_id=$1 AND note<>'AUTO_RECORDED_FROM_SAVED_TASK_AT_EXPORT' ORDER BY recorded_at DESC,id DESC LIMIT 1`,[batchId])).rows[0]??null;
- return {canNoCall:authorize(user,'attempt.noCall'),canRepeat:authorize(user,'repeat.order'),canRedraw:authorize(user,'redraw.order'),batchId,runLabel:s.batch.batch.runLabel,version:s.workbook.version,revision:s.workbook.draft?.revision??0,values:s.workbook.values,automaticKeys:Object.keys(s.workbook.automaticValues),sourceStale:s.workbook.sourceStale,finalized:s.slots.length===48&&!s.reopened,reopened:s.reopened,
+ return {canNoCall:authorize(user,'attempt.noCall'),canRepeat:authorize(user,'repeat.order'),canRedraw:authorize(user,'redraw.order'),canOutLab:authorize(user,'batch.assign'),batchId,runLabel:s.batch.batch.runLabel,version:s.workbook.version,revision:s.workbook.draft?.revision??0,values:s.workbook.values,automaticKeys:Object.keys(s.workbook.automaticValues),sourceStale:s.workbook.sourceStale,finalized:s.slots.length===48&&!s.reopened,reopened:s.reopened,
   actualPooling,
   // Seq Task-G50 DNB ID (Owner 2026-11-14): read-only, from the newest HALOS Task export (null before the first export).
   halosDnbId:await latestHalosDnbId(db,batchId),
