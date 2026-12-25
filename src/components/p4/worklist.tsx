@@ -6,7 +6,7 @@ import {Dialog,Ln} from "../p2/shared";
 import {SampleActionCenter} from "./action-center";
 import {formatHisLn} from "./his-ln";
 import {LabelDialog} from "./label-dialog";
-import {OutLabDialog} from "./out-lab";
+import {OutLabDialog,CancelOutLabButton} from "./out-lab";
 import {labApi,failureText,bkk,gateText} from "./lab-api";
 import {type SortDirection} from "../../../packages/lab/receive-sort";
 import {LAB_SCREEN_DEFAULT_SORT,byLnHalosAsc} from "./lab-sort";
@@ -108,7 +108,7 @@ export function LabWorklist({initial,can}:{initial:WorklistData;can:Can}){
        {a.gate?.syntheticPendingAccepted&&<p className="small muted">ผ่านด้วยนโยบายจำลอง: {a.gate.pending.map(gateText).join(", ")}</p>}</td>
       <td>{a.labels.prints?<span className="status good">พิมพ์แล้ว {a.labels.prints}</span>:<span className="status warning">ยังไม่พิมพ์</span>}</td>
       <td>{a.placement?<Link href={`/lab/batches/${a.placement.batchId}${a.placement.slot?`?task=${getSheetNumber(a.placement.slot)}`:""}`}>{a.placement.runLabel} · {a.placement.slot?`Task List ${getSheetNumber(a.placement.slot)} · `:""}ตน. {a.placement.slot}</Link>:"—"}</td>
-      <td><div className="lab-operations"><RowActions a={a} can={can} open={(type)=>setDialog({type,row:a})}/>{data.operational&&can.receive&&a.attemptState==='Ready'&&<div className="lab-operation-risk"><button className="button small secondary" onClick={()=>setDialog({type:'accept',row:a})}>พบปัญหา / ปฏิเสธ</button></div>}</div></td>
+      <td><div className="lab-operations"><RowActions a={a} can={can} open={(type)=>setDialog({type,row:a})} done={async msg=>{setStatus(msg);await reload();}}/>{data.operational&&can.receive&&a.attemptState==='Ready'&&<div className="lab-operation-risk"><button className="button small secondary" onClick={()=>setDialog({type:'accept',row:a})}>พบปัญหา / ปฏิเสธ</button></div>}</div></td>
      </tr>)}</tbody></table></div>}
    {pager}</>}
   </section>
@@ -120,13 +120,15 @@ export function LabWorklist({initial,can}:{initial:WorklistData;can:Can}){
   {dialog&&["urgent","hold","repeat","redraw","receive","recover","cancelRedraw","repeatLibrary","repeatExtraction","noCall","confirmFailure"].includes(dialog.type)&&<ActionDialog operational={!!data.operational} type={dialog.type} row={dialog.row!} onClose={()=>setDialog(null)} onDone={async msg=>{setStatus(msg);await reload();}}/>}
  </>;
 }
-function RowActions({a,can,open}:{a:Attempt;can:Can;open:(type:string)=>void}){
+export function RowActions({a,can,open,done}:{a:Attempt;can:Can;open:(type:string)=>void;done:(message:string)=>Promise<void>}){
  const waitingNoCall=a.outcomeStatus==="รอรับ PDF No Call";
  const center=!waitingNoCall&&(can.repeat||can.redraw||can.noCall)&&["Assigned","InProgress","QcFailed","Stopped","BatchCancelled"].includes(a.attemptState);
  return <div className="row-actions">
   {can.labels&&a.lnHalos&&<button className="button small secondary" type="button" onClick={()=>open("labels")}>ฉลาก</button>}
   {can.assign&&["Ready"].includes(a.attemptState)&&<button className="button small secondary" type="button" onClick={()=>open("urgent")}>{a.urgent?"ยกเลิกด่วน":"ด่วน"}</button>}
   {can.assign&&a.attemptState==="Ready"&&<button className="button small secondary" type="button" onClick={()=>open("outLab")}>ส่ง OUT LAB</button>}
+  {/* Owner 2026-12-25: same as the case page — back to พร้อมเข้าตรวจ while no result is linked */}
+  {can.assign&&a.attemptState==="SentOutLab"&&<CancelOutLabButton attemptId={a.attemptId} onDone={done}/>}
   {can.hold&&["Ready","Assigned","InProgress"].includes(a.attemptState)&&<button className="button small secondary" type="button" onClick={()=>open("hold")}>{a.hold?"ปลด Hold":"Hold"}</button>}
   {center&&<button className="button small" type="button" aria-haspopup="dialog" onClick={()=>open("center")}>จัดการตัวอย่าง</button>}
   {!center&&!waitingNoCall&&can.redraw&&a.attemptState==="Ready"&&<button className="button small secondary" type="button" onClick={()=>open("redraw")}>Re-Sampling</button>}
