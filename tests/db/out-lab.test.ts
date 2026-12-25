@@ -101,6 +101,16 @@ describe('ส่ง OUT LAB is shown',()=>{
   await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
   expect(await f.run(t=>getCase(t,f.u.staff,a.caseId))).toMatchObject({canOutLab:true,outLabReady:null});
  });
+ it('the ส่ง OUT LAB tab lists the marked samples with their count, and only them',async()=>{
+  const a=await receivedCase(f),b=await receivedCase(f);
+  await f.run(t=>markOutLab(t,f.u.staff,{attemptIds:[a.attemptId]}));
+  const page=await f.run(t=>labWorklistPage(t,f.u.staff,{tab:'OUT_LAB'}));
+  expect(page.attempts.map(x=>x.attemptId)).toContain(a.attemptId);expect(page.attempts.map(x=>x.attemptId)).not.toContain(b.attemptId);
+  expect(page.attempts.find(x=>x.attemptId===a.attemptId)).toMatchObject({attemptState:'SentOutLab',category:'OUT_LAB'});
+  expect(page.counts.OUT_LAB).toBe(page.attempts.length);
+  await f.run(t=>cancelOutLab(t,f.u.staff,{attemptId:a.attemptId}));
+  expect((await f.run(t=>labWorklistPage(t,f.u.staff,{tab:'OUT_LAB'}))).attempts.map(x=>x.attemptId)).not.toContain(a.attemptId);
+ });
  it('worklist counts leave a marked sample out of ready and decision',async()=>{
   const a=await receivedCase(f);
   const counts=async()=>(await f.run(t=>labWorklistPage(t,f.u.staff,{tab:'READY'}))).counts;

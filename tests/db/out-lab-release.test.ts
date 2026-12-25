@@ -17,6 +17,7 @@ import {syntheticProfile} from '../../packages/p6/res';
 import {markOutLab} from '../../packages/lab/out-lab';
 import {actionCenter} from '../../packages/lab/intake';
 import {nhsoBoard} from '../../packages/results/nhso-entry';
+import {labWorklistPage} from '../../packages/lab/worklist';
 import type {ReportSpec} from '../../tools/his-simulator/result-pdf';
 
 // Owner 2026-12-23 (ส่ง OUT LAB): after the PDF comes back the flow is the one every result has — import, "รออนุมัติผลและส่ง HIS",
@@ -47,11 +48,15 @@ it('a marked sample goes import -> รออนุมัติผลและส
   const done=await f.run(t=>confirmCompletion(t,f.admin,{idempotencyKey:randomUUID(),abnormalAcknowledged:false,items:[{intakeId,caseId:w.caseId,roundId:w.roundId,attemptId:w.attemptId}]}));
   expect(done.items[0]).toMatchObject({outcome:'PendingCertification'});
   const versionId=done.items[0].versionId!;
-  expect(await stateOf(f,w.attemptId)).toBe('SentOutLab'); // Owner: "ออกผลแล้ว" at ส่ง HIS, like every result
+  expect(await stateOf(f,w.attemptId)).toBe('SentOutLab');
+  expect((await f.run(t=>labWorklistPage(t,f.admin,{tab:'OUT_LAB',pageSize:100}))).attempts.map(x=>x.attemptId)).toContain(w.attemptId); // waiting: still in ส่ง OUT LAB // Owner: "ออกผลแล้ว" at ส่ง HIS, like every result
   const expectedRowVersion=await rv(f,versionId);
   const sent=await f.run(t=>sendToHis(t,f.admin,{idempotencyKey:randomUUID(),reviewConfirmed:true,abnormalAcknowledged:false,items:[{versionId,expectedRowVersion}]}));
   expect(sent.items[0]).toMatchObject({outcome:'CertifiedReleased'});
   expect(await stateOf(f,w.attemptId)).toBe('Final');
+  // Owner 2026-12-25: with its result sent the sample leaves the ส่ง OUT LAB tab and is listed under วิเคราะห์เสร็จ.
+  const tabIds=async(tab:'OUT_LAB'|'COMPLETED')=>(await f.run(t=>labWorklistPage(t,f.admin,{tab,pageSize:100}))).attempts.map(x=>x.attemptId);
+  expect(await tabIds('OUT_LAB')).not.toContain(w.attemptId);expect(await tabIds('COMPLETED')).toContain(w.attemptId);
   const releaseId=(await f.db.query<{id:string}>("SELECT id FROM result_release WHERE version_id=$1 AND state='Active'",[versionId])).rows[0].id;
   await f.run(t=>saveSystemSetting(t,f.admin,'his_outbound',{...SETTINGS.his_outbound.default,resDestinationPath:resDir,pdfDestinationPath:pdfDir,resProfile:{...syntheticProfile,syntheticOnly:false,version:'TEST-OUTLAB-1'},operatorHisId:'TESTOP^ผู้ส่งผล'}));
   const first=await sendReleasedResult(f.db,releaseId,f.store);

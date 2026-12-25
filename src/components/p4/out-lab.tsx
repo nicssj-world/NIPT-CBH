@@ -15,6 +15,13 @@ export const OUT_LAB_REASON:Record<string,string>={
 };
 type Item={attemptId:string;outcome:'MARKED'|'ALREADY_MARKED'|'REFUSED';code?:string};
 export type OutLabSample={attemptId:string;label:string};
+/** What the dialog does after ยืนยัน (Owner 2026-12-25): close when every sample was sent; stay open only to list the ones that could not be sent. */
+export function outLabOutcome(items:Item[],labels:Map<string,string>):{close:boolean;message:string|null;refused:{label:string;reason:string}[]}{
+ const sent=items.filter(i=>i.outcome!=="REFUSED").length,bad=items.filter(i=>i.outcome==="REFUSED");
+ const refused=bad.map(i=>({label:labels.get(i.attemptId)??i.attemptId,reason:OUT_LAB_REASON[i.code??""]??i.code??""}));
+ if(!bad.length)return {close:true,message:`ส่ง OUT LAB แล้ว ${sent} รายการ`,refused};
+ return {close:false,message:sent?`ส่ง OUT LAB แล้ว ${sent} รายการ · ส่งไม่ได้ ${bad.length} รายการ`:null,refused};
+}
 
 /** Confirm and send one or many samples to an outside lab. Refused rows are listed with their reason; the rest are sent. */
 export function OutLabDialog({samples,onClose,onDone}:{samples:OutLabSample[];onClose:()=>void;onDone:(message:string)=>Promise<void>}){
@@ -23,17 +30,16 @@ export function OutLabDialog({samples,onClose,onDone}:{samples:OutLabSample[];on
   setBusy(true);setError("");
   try{
    const r=await labApi<{items:Item[]}>("/api/p4/worklist",{action:"markOutLab",attemptIds:samples.map(s=>s.attemptId)});
-   const sent=r.items.filter(i=>i.outcome!=="REFUSED").length,bad=r.items.filter(i=>i.outcome==="REFUSED");
-   if(!bad.length){await onDone(`ส่ง OUT LAB แล้ว ${sent} รายการ`);return;}
-   const label=new Map(samples.map(s=>[s.attemptId,s.label]));
-   setRefused(bad.map(i=>({label:label.get(i.attemptId)??i.attemptId,reason:OUT_LAB_REASON[i.code??""]??i.code??""})));
-   if(sent)await onDone(`ส่ง OUT LAB แล้ว ${sent} รายการ · ส่งไม่ได้ ${bad.length} รายการ`);
+   const o=outLabOutcome(r.items,new Map(samples.map(s=>[s.attemptId,s.label])));
+   if(o.close){await onDone(o.message!);onClose();return;}
+   setRefused(o.refused);
+   if(o.message)await onDone(o.message);
   }catch(e){setError(failureText(e));}finally{setBusy(false);}
  }
  return <Dialog title="ส่ง OUT LAB" onClose={onClose}>
   {refused?<>
    <p>ส่ง OUT LAB ไม่ได้ {refused.length} รายการ</p>
-   <ul>{refused.map(r=><li key={r.label}><strong>{r.label}</strong> — {r.reason}</li>)}</ul>
+   <ul>{refused.map((r,i)=><li key={i}><strong>{r.label}</strong> — {r.reason}</li>)}</ul>
    <div className="action-bar"><button className="button" type="button" onClick={onClose}>ปิด</button></div>
   </>:<>
    <p>ยืนยันส่ง OUT LAB {samples.length} รายการ</p>
